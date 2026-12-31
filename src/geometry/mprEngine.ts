@@ -232,6 +232,49 @@ export function sampleVolumeTrilinear(
   const i011 = i001 + strideY;
   const i111 = i011 + 1;
 
+  // Fast continuous physical tissue synthesis for real co-registered T1w + T2w human brain volumes
+  if (volume.t1Real && volume.t2Real) {
+    const r1 = volume.t1Real;
+    const r2 = volume.t2Real;
+
+    const c00_1 = r1[i000] * (1 - tx) + r1[i100] * tx;
+    const c10_1 = r1[i010] * (1 - tx) + r1[i110] * tx;
+    const c01_1 = r1[i001] * (1 - tx) + r1[i101] * tx;
+    const c11_1 = r1[i011] * (1 - tx) + r1[i111] * tx;
+    const n1 = ((c00_1 * (1 - ty) + c10_1 * ty) * (1 - tz) + (c01_1 * (1 - ty) + c11_1 * ty) * tz) / 255;
+
+    const c00_2 = r2[i000] * (1 - tx) + r2[i100] * tx;
+    const c10_2 = r2[i010] * (1 - tx) + r2[i110] * tx;
+    const c01_2 = r2[i001] * (1 - tx) + r2[i101] * tx;
+    const c11_2 = r2[i011] * (1 - tx) + r2[i111] * tx;
+    const n2 = ((c00_2 * (1 - ty) + c10_2 * ty) * (1 - tz) + (c01_2 * (1 - ty) + c11_2 * ty) * tz) / 255;
+
+    if (n1 < 0.045 && n2 < 0.045) return 0;
+
+    // Soft Gaussian tissue membership from real co-registered (T1w, T2w) voxel intensities
+    const wCsf = Math.exp(-(((n1 - 0.16) / 0.17) ** 2) - (((n2 - 0.84) / 0.28) ** 2));
+    const wFat = Math.exp(-(((n1 - 0.88) / 0.20) ** 2) - (((n2 - 0.60) / 0.25) ** 2));
+    const wWm = Math.exp(-(((n1 - 0.66) / 0.20) ** 2) - (((n2 - 0.28) / 0.18) ** 2));
+    const wGm = Math.exp(-(((n1 - 0.44) / 0.18) ** 2) - (((n2 - 0.47) / 0.20) ** 2));
+    const wMus = Math.exp(-(((n1 - 0.30) / 0.18) ** 2) - (((n2 - 0.16) / 0.15) ** 2));
+    const wBone = Math.exp(-(((n1 - 0.08) / 0.10) ** 2) - (((n2 - 0.08) / 0.10) ** 2));
+
+    const sumW = wCsf + wFat + wWm + wGm + wMus + wBone + 1e-6;
+    const physSig =
+      (wCsf * tissueSignalLUT[TissueId.CSF] +
+        wFat * tissueSignalLUT[TissueId.FAT] +
+        wWm * tissueSignalLUT[TissueId.WM] +
+        wGm * tissueSignalLUT[TissueId.GM] +
+        wMus * tissueSignalLUT[TissueId.MUSCLE] +
+        wBone * tissueSignalLUT[TissueId.BONE]) /
+      sumW;
+
+    // Preserve razor-sharp real anatomical micro-texture & partial-volume edges
+    const edgeFade = Math.min(1, Math.max(n1, n2) / 0.14);
+    const detailMod = 0.72 + 0.46 * Math.max(n1, n2);
+    return physSig * edgeFade * detailMod;
+  }
+
   const getVal = (index: number): number => {
     if (volume.isSegmented && volume.tissueIds && volume.textureMod) {
       const tid = volume.tissueIds[index];
@@ -259,7 +302,6 @@ export function sampleVolumeTrilinear(
  * chemical shift fat mask, susceptibility air/bone boundaries, and coverage evaluation.
  */
 export function sampleTissueNearest(volume: VolumeData, p: Vec3): number {
-  if (!volume.isSegmented || !volume.tissueIds) return TissueId.GM;
   const [nx, ny, nz] = volume.dims;
   const [dx, dy, dz] = volume.spacingMm;
   const [ox, oy, oz] = volume.originMm;
@@ -267,7 +309,20 @@ export function sampleTissueNearest(volume: VolumeData, p: Vec3): number {
   const iy = Math.round((p.y - oy) / dy);
   const iz = Math.round((p.z - oz) / dz);
   if (ix < 0 || iy < 0 || iz < 0 || ix >= nx || iy >= ny || iz >= nz) return TissueId.AIR;
-  return volume.tissueIds[ix + iy * nx + iz * nx * ny];
+  const idx = ix + iy * nx + iz * nx * ny;
+
+  if (volume.t1Real && volume.t2Real) {
+    const n1 = volume.t1Real[idx] / 255;
+    const n2 = volume.t2Real[idx] / 255;
+    if (n1 < 0.05 && n2 < 0.05) return TissueId.AIR;
+    if (n1 > 0.72 && n2 > 0.42) return TissueId.FAT;
+    if (n2 > 0.62 && n1 < 0.35) return TissueId.CSF;
+    if (n1 > 0.55) return TissueId.WM;
+    return TissueId.GM;
+  }
+
+  if (!volume.isSegmented || !volume.tissueIds) return TissueId.GM;
+  return volume.tissueIds[idx];
 }
 
 /**

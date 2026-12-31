@@ -16,6 +16,7 @@ import type {
   VolumeData,
 } from './types/mri';
 import { generateBrainPhantom, generateQAPhantom } from './anatomy/brainPhantom';
+import { loadRealBrainVolume } from './anatomy/realBrainLoader';
 import { buildTissueSignalLUT, computeDynamicMetrics } from './physics/mriPhysics';
 import { acquireSingleSlice, computeAdcSliceFromDwi } from './reconstruction/kspaceEngine';
 import {
@@ -43,10 +44,28 @@ import { TeachingPanel } from './components/TeachingPanel';
 import { PatientEquipmentView } from './components/PatientEquipmentView';
 
 export function App() {
-  // Lazy-init 3D brain phantom once
+  // Lazy-init fallback 3D phantoms; real human brain MRI loads automatically on mount
   const brainVolume = useMemo(() => generateBrainPhantom(), []);
   const qaVolume = useMemo(() => generateQAPhantom(), []);
+  const [realBrainVolume, setRealBrainVolume] = useState<VolumeData | null>(null);
   const [activeVolume, setActiveVolume] = useState<VolumeData>(brainVolume);
+
+  useEffect(() => {
+    let active = true;
+    loadRealBrainVolume()
+      .then((vol) => {
+        if (active) {
+          setRealBrainVolume(vol);
+          setActiveVolume(vol);
+        }
+      })
+      .catch(() => {
+        // Fallback gracefully to procedural brain phantom if asset unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [viewMode, setViewMode] = useState<AppViewMode>('CONSOLE');
   const [patient, setPatient] = useState<PatientRecord>(DEFAULT_PATIENT);
@@ -705,7 +724,13 @@ export function App() {
           onScannerChange={setScanner}
           activeVolume={activeVolume}
           onSwitchVolume={(kind) => {
-            setActiveVolume(kind === 'QA' ? qaVolume : brainVolume);
+            if (kind === 'REAL' && realBrainVolume) {
+              setActiveVolume(realBrainVolume);
+            } else if (kind === 'QA') {
+              setActiveVolume(qaVolume);
+            } else {
+              setActiveVolume(brainVolume);
+            }
             setSurveyAcquired(true);
           }}
           onImportVolume={(vol) => {

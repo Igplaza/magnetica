@@ -288,6 +288,9 @@ export interface VolumeData {
   tissueIds?: Uint8Array;
   textureMod?: Float32Array;
   scalarData?: Float32Array;
+  /** Co-registered real human MRI T1w and T2w volumes (0..255) for continuous physics contrast synthesis */
+  t1Real?: Uint8Array;
+  t2Real?: Uint8Array;
 }
 
 export const TissueId = {

@@ -16,7 +16,7 @@ interface PatientEquipmentViewProps {
   scanner: ScannerConfig;
   onScannerChange: (s: ScannerConfig) => void;
   activeVolume: VolumeData;
-  onSwitchVolume: (kind: 'BRAIN' | 'QA') => void;
+  onSwitchVolume: (kind: 'REAL' | 'BRAIN' | 'QA') => void;
   onImportVolume: (vol: VolumeData) => void;
   onGoToConsole: () => void;
 }
@@ -245,13 +245,20 @@ export const PatientEquipmentView: React.FC<PatientEquipmentViewProps> = ({
               <span>{activeVolume.sourceLabel}</span>
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-brain-chris-v1' ? 'btn-primary' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => onSwitchVolume('REAL')}
+              >
+                Cerebro Humano Real (RM)
+              </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-brain-3d-v1' ? 'btn-primary' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => onSwitchVolume('BRAIN')}
               >
-                Cerebro 3D Segmentado
+                Fantoma Cerebral 3D
               </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-qa-phantom-v1' ? 'btn-primary' : ''}`}
