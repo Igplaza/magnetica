@@ -16,7 +16,7 @@ interface PatientEquipmentViewProps {
   scanner: ScannerConfig;
   onScannerChange: (s: ScannerConfig) => void;
   activeVolume: VolumeData;
-  onSwitchVolume: (kind: 'REAL' | 'BRAIN' | 'QA') => void;
+  onSwitchVolume: (kind: 'BRAIN_REAL' | 'CSPINE' | 'TSPINE' | 'PROSTATE' | 'BRAIN_PHANTOM' | 'QA') => void;
   onImportVolume: (vol: VolumeData) => void;
   onGoToConsole: () => void;
 }
@@ -245,24 +245,39 @@ export const PatientEquipmentView: React.FC<PatientEquipmentViewProps> = ({
               <span>{activeVolume.sourceLabel}</span>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-real-brain-chris-v1' ? 'btn-primary' : ''}`}
-                style={{ flex: 1 }}
-                onClick={() => onSwitchVolume('REAL')}
+                onClick={() => onSwitchVolume('BRAIN_REAL')}
               >
-                Cerebro Humano Real (RM)
+                Cerebro Humano Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-cspine-pam50-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('CSPINE')}
+              >
+                Columna Cervical Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-tspine-pam50-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('TSPINE')}
+              >
+                Columna Dorsal Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-pelvis-prostate-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('PROSTATE')}
+              >
+                Pelvis / Próstata Real
               </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-brain-3d-v1' ? 'btn-primary' : ''}`}
-                style={{ flex: 1 }}
-                onClick={() => onSwitchVolume('BRAIN')}
+                onClick={() => onSwitchVolume('BRAIN_PHANTOM')}
               >
                 Fantoma Cerebral 3D
               </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-qa-phantom-v1' ? 'btn-primary' : ''}`}
-                style={{ flex: 1 }}
                 onClick={() => onSwitchVolume('QA')}
               >
                 Fantoma QA Asimétrico

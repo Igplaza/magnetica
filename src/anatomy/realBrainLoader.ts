@@ -1,21 +1,63 @@
 import type { VolumeData } from '../types/mri';
 
+export type BundledAnatomyKey = 'BRAIN' | 'CSPINE' | 'TSPINE' | 'PROSTATE';
+
+interface BundledVolumeMeta {
+  id: string;
+  url: string;
+  name: string;
+  sourceLabel: string;
+}
+
+const BUNDLED_VOLUMES: Record<BundledAnatomyKey, BundledVolumeMeta> = {
+  BRAIN: {
+    id: 'magnetica-real-brain-chris-v1',
+    url: './volumes/real_brain_t1_t2.bin.gz',
+    name: 'Cerebro Humano Real 3D (RM T1 + T2, 1 mm)',
+    sourceLabel:
+      'RM cerebral humana real anonimizada (Chris Rorden, McCausland Center — CC BY-NC 4.0, ~1.0 mm RAS)',
+  },
+  CSPINE: {
+    id: 'magnetica-real-cspine-pam50-v1',
+    url: './volumes/real_cspine_t1_t2.bin.gz',
+    name: 'Columna Cervical Real 3D (C1–T2, T1 + T2)',
+    sourceLabel:
+      'Atlas humano real PAM50 co-registrado T1+T2 (Spinal Cord Toolbox, De Leener et al. — CC BY-SA 4.0, RAS)',
+  },
+  TSPINE: {
+    id: 'magnetica-real-tspine-pam50-v1',
+    url: './volumes/real_tspine_t1_t2.bin.gz',
+    name: 'Columna Dorsal Real 3D (T1–T12, T1 + T2)',
+    sourceLabel:
+      'Atlas humano real PAM50 co-registrado T1+T2 (Spinal Cord Toolbox, De Leener et al. — CC BY-SA 4.0, RAS)',
+  },
+  PROSTATE: {
+    id: 'magnetica-real-pelvis-prostate-v1',
+    url: './volumes/real_pelvis_prostate.bin.gz',
+    name: 'Pelvis / Próstata Real 3D (RM T2 TSE)',
+    sourceLabel:
+      'RM pélvica/prostática humana real anonimizada (TCIA PROSTATEx / MONAI — CC BY 3.0, RAS)',
+  },
+};
+
+const volumeCache = new Map<BundledAnatomyKey, VolumeData>();
+
 /**
- * Loads the bundled real anonymized human brain 3D MRI volume (co-registered T1w + T2w,
- * 128 x 168 x 128 @ ~1.3 mm isotropic, pure RAS coordinates in mm).
- * Source: chris_t1.nii.gz & chris_t2.nii.gz (niivue-demo-images), acquired by Chris Rorden
- * at the McCausland Center for Brain Imaging — License: CC BY-NC 4.0 (educational use).
+ * Loads and caches any bundled real anonymized human 3D MRI volume (MBV1 gzipped binary).
  */
-export async function loadRealBrainVolume(): Promise<VolumeData> {
-  const res = await fetch('./volumes/real_brain_t1_t2.bin.gz');
+export async function loadBundledAnatomyVolume(key: BundledAnatomyKey): Promise<VolumeData> {
+  const cached = volumeCache.get(key);
+  if (cached) return cached;
+
+  const meta = BUNDLED_VOLUMES[key];
+  const res = await fetch(meta.url);
   if (!res.ok) {
-    throw new Error(`No se pudo cargar el volumen cerebral real (HTTP ${res.status})`);
+    throw new Error(`No se pudo cargar el volumen ${meta.name} (HTTP ${res.status})`);
   }
 
-  let buffer: ArrayBuffer;
   const rawBuf = await res.arrayBuffer();
+  let buffer: ArrayBuffer;
   const magicBytes = new Uint8Array(rawBuf, 0, 2);
-  // Check gzip magic header (0x1f 0x8b); servers/proxies may already auto-decompress
   if (magicBytes[0] === 0x1f && magicBytes[1] === 0x8b) {
     if (typeof DecompressionStream === 'undefined') {
       throw new Error('DecompressionStream no disponible en este navegador.');
@@ -28,10 +70,14 @@ export async function loadRealBrainVolume(): Promise<VolumeData> {
   }
 
   const view = new DataView(buffer);
-  const magic =
-    String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+  const magic = String.fromCharCode(
+    view.getUint8(0),
+    view.getUint8(1),
+    view.getUint8(2),
+    view.getUint8(3)
+  );
   if (magic !== 'MBV1') {
-    throw new Error('Formato de volumen cerebral no reconocido.');
+    throw new Error('Formato de volumen MBV1 no reconocido.');
   }
 
   const nx = view.getUint16(4, true);
@@ -45,11 +91,10 @@ export async function loadRealBrainVolume(): Promise<VolumeData> {
   const t1Real = new Uint8Array(buffer, 22, count);
   const t2Real = new Uint8Array(buffer, 22 + count, count);
 
-  return {
-    id: 'magnetica-real-brain-chris-v1',
-    name: 'Cerebro Humano Real 3D (RM T1 + T2 co-registrada)',
-    sourceLabel:
-      'RM cerebral humana real anonimizada (Chris Rorden, McCausland Center — CC BY-NC 4.0, 1.3 mm RAS)',
+  const volume: VolumeData = {
+    id: meta.id,
+    name: meta.name,
+    sourceLabel: meta.sourceLabel,
     isPhantom: false,
     isSegmented: true,
     dims: [nx, ny, nz],
@@ -58,4 +103,11 @@ export async function loadRealBrainVolume(): Promise<VolumeData> {
     t1Real,
     t2Real,
   };
+
+  volumeCache.set(key, volume);
+  return volume;
+}
+
+export async function loadRealBrainVolume(): Promise<VolumeData> {
+  return loadBundledAnatomyVolume('BRAIN');
 }

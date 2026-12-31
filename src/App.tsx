@@ -16,13 +16,16 @@ import type {
   VolumeData,
 } from './types/mri';
 import { generateBrainPhantom, generateQAPhantom } from './anatomy/brainPhantom';
-import { loadRealBrainVolume } from './anatomy/realBrainLoader';
+import { loadBundledAnatomyVolume, type BundledAnatomyKey } from './anatomy/realBrainLoader';
 import { buildTissueSignalLUT, computeDynamicMetrics } from './physics/mriPhysics';
 import { acquireSingleSlice, computeAdcSliceFromDwi } from './reconstruction/kspaceEngine';
 import {
   createBrainProtocol,
+  createCervicalSpineProtocol,
   createDefaultSequenceParams,
+  createProstateProtocol,
   createScannerConfig,
+  createThoracicSpineProtocol,
   DEFAULT_PATIENT,
   instantiateProtocolSequences,
   PENDING_ANATOMY_PROTOCOLS,
@@ -47,24 +50,20 @@ export function App() {
   // Lazy-init fallback 3D phantoms; real human brain MRI loads automatically on mount
   const brainVolume = useMemo(() => generateBrainPhantom(), []);
   const qaVolume = useMemo(() => generateQAPhantom(), []);
-  const [realBrainVolume, setRealBrainVolume] = useState<VolumeData | null>(null);
   const [activeVolume, setActiveVolume] = useState<VolumeData>(brainVolume);
 
+  const loadAndActivateRealAnatomy = async (key: BundledAnatomyKey) => {
+    try {
+      const vol = await loadBundledAnatomyVolume(key);
+      setActiveVolume(vol);
+      setCrosshairMm({ x: 0, y: 0, z: 0 });
+    } catch {
+      if (key === 'BRAIN') setActiveVolume(brainVolume);
+    }
+  };
+
   useEffect(() => {
-    let active = true;
-    loadRealBrainVolume()
-      .then((vol) => {
-        if (active) {
-          setRealBrainVolume(vol);
-          setActiveVolume(vol);
-        }
-      })
-      .catch(() => {
-        // Fallback gracefully to procedural brain phantom if asset unavailable
-      });
-    return () => {
-      active = false;
-    };
+    loadAndActivateRealAnatomy('BRAIN');
   }, []);
 
   const [viewMode, setViewMode] = useState<AppViewMode>('CONSOLE');
@@ -74,6 +73,9 @@ export function App() {
   const [protocols, setProtocols] = useState<ProtocolTemplate[]>(() => [
     createBrainProtocol(1.5),
     createBrainProtocol(3.0),
+    createCervicalSpineProtocol(1.5),
+    createThoracicSpineProtocol(1.5),
+    createProstateProtocol(3.0),
     ...PENDING_ANATOMY_PROTOCOLS,
   ]);
   const [activeProtocolId, setActiveProtocolId] = useState<string>('proto-brain-1.5');
@@ -178,17 +180,44 @@ export function App() {
     const instantiated = instantiateProtocolSequences(found);
     setSequences(instantiated);
     setSelectedSeqId(instantiated[0]?.id ?? null);
+
+    // Automatically load matching real 3D anatomy volume, coil, and study metadata
+    if (found.region === 'Columna Cervical') {
+      loadAndActivateRealAnatomy('CSPINE');
+      setScanner((prev) => ({ ...prev, coil: 'dStream Spine 16ch' }));
+      setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Cervical', studyDescription: 'RM Columna Cervical (Simulación)' }));
+    } else if (found.region === 'Columna Dorsal') {
+      loadAndActivateRealAnatomy('TSPINE');
+      setScanner((prev) => ({ ...prev, coil: 'dStream Spine 16ch' }));
+      setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Dorsal', studyDescription: 'RM Columna Dorsal (Simulación)' }));
+    } else if (found.region === 'Próstata' || found.region === 'Pelvis') {
+      loadAndActivateRealAnatomy('PROSTATE');
+      setScanner({ ...createScannerConfig(3.0), coil: 'dStream Torso 32ch' });
+      setPatient((prev) => ({ ...prev, anatomyRegion: 'Próstata', studyDescription: 'RM Pelvis / Próstata mpRM (Simulación)' }));
+    } else {
+      loadAndActivateRealAnatomy('BRAIN');
+      setScanner((prev) => ({ ...prev, coil: prev.fieldStrength === 3.0 ? 'dStream Head 32ch' : 'dStream HeadNeck 20ch' }));
+      setPatient((prev) => ({ ...prev, anatomyRegion: 'Cerebro', studyDescription: 'RM Encéfalo sin contraste (Simulación)' }));
+    }
   };
 
   const handleRestoreProtocols = () => {
     const brain15 = createBrainProtocol(1.5);
     const brain30 = createBrainProtocol(3.0);
-    setProtocols([brain15, brain30, ...PENDING_ANATOMY_PROTOCOLS]);
+    setProtocols([
+      brain15,
+      brain30,
+      createCervicalSpineProtocol(1.5),
+      createThoracicSpineProtocol(1.5),
+      createProstateProtocol(3.0),
+      ...PENDING_ANATOMY_PROTOCOLS,
+    ]);
     const target = scanner.fieldStrength === 3.0 ? brain30 : brain15;
     setActiveProtocolId(target.id);
     const instantiated = instantiateProtocolSequences(target);
     setSequences(instantiated);
     setSelectedSeqId(instantiated[0]?.id ?? null);
+    loadAndActivateRealAnatomy('BRAIN');
   };
 
   const handleImportProtocolJson = (jsonText: string) => {
@@ -724,8 +753,14 @@ export function App() {
           onScannerChange={setScanner}
           activeVolume={activeVolume}
           onSwitchVolume={(kind) => {
-            if (kind === 'REAL' && realBrainVolume) {
-              setActiveVolume(realBrainVolume);
+            if (kind === 'BRAIN_REAL') {
+              handleSelectProtocol(scanner.fieldStrength === 3.0 ? 'proto-brain-3' : 'proto-brain-1.5');
+            } else if (kind === 'CSPINE') {
+              handleSelectProtocol('proto-cspine');
+            } else if (kind === 'TSPINE') {
+              handleSelectProtocol('proto-tspine');
+            } else if (kind === 'PROSTATE') {
+              handleSelectProtocol('proto-prostate');
             } else if (kind === 'QA') {
               setActiveVolume(qaVolume);
             } else {

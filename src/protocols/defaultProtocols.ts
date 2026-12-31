@@ -376,16 +376,175 @@ export function createBrainProtocol(field: FieldStrength = 1.5): ProtocolTemplat
   };
 }
 
-export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
-  {
-    id: 'proto-cspine-pending',
-    name: 'Columna Cervical (Pendiente de volumen)',
+export function createCervicalSpineProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-cspine',
+    name: 'Columna Cervical Estándar (C1–T2)',
     region: 'Columna Cervical',
-    fieldStrength: 1.5,
-    available: false,
-    description: 'Estructura preparada para ampliación futura con fantoma/atlas cervical.',
-    sequences: [],
-  },
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo de columna cervical real (PAM50 T1+T2): Survey, T2 TSE sagital, T1 SE sagital, STIR sagital y T2* FFE axial sobre médula y forámenes.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Cervical',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 220, fovPhase: 160, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Sagital Cervical',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          matrixFreq: 320,
+          matrixPhase: 224,
+        },
+      },
+      {
+        name: 'T1W_SE Sagital Cervical',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Cervical',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_FFE (GRE) Axial C3–C7',
+        type: 'GRE_FFE',
+        params: {
+          ...createDefaultSequenceParams('GRE_FFE', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 24, sliceThickness: 3.0, gap: 0.5, fovRead: 150, fovPhase: 150, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createThoracicSpineProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-tspine',
+    name: 'Columna Dorsal Estándar (T1–T12)',
+    region: 'Columna Dorsal',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo de columna dorsal real (PAM50 T1+T2): Survey, T2 TSE sagital, T1 SE sagital, STIR sagital y T2 TSE axial.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Dorsal',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 250, fovPhase: 160, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Sagital Dorsal',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Sagital Dorsal',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Dorsal',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 4.0, gap: 0.5, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Axial Dorsal',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 4.0, gap: 0.5, fovRead: 160, fovPhase: 160, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemplate {
+  return {
+    id: 'proto-prostate',
+    name: 'Pelvis / Próstata Multiparamétrico (3.0 T)',
+    region: 'Próstata',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo pélvico/prostático real (TCIA PROSTATEx): Survey, T2 TSE alta resolución en 3 planos (Axial, Sagital, Coronal) y DWI/ADC axial.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Pelvis',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 5, gap: 2, fovRead: 200, fovPhase: 200, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Axial Alta Res (Próstata)',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.0, fovRead: 190, fovPhase: 190, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          matrixFreq: 320,
+          matrixPhase: 288,
+          nsa: 2,
+        },
+      },
+      {
+        name: 'T2W_TSE Sagital Pelvis',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 17, sliceThickness: 3.0, gap: 0.3, fovRead: 190, fovPhase: 190, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Coronal Pelvis',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 17, sliceThickness: 3.0, gap: 0.3, fovRead: 190, fovPhase: 190, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'DWI_EPI Axial (+ADC)',
+        type: 'DWI',
+        params: {
+          ...createDefaultSequenceParams('DWI', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.0, fovRead: 190, fovPhase: 190, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          bValues: [0, 1000, 2000],
+        },
+      },
+    ],
+  };
+}
+
+export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
   {
     id: 'proto-lspine-pending',
     name: 'Columna Lumbar (Pendiente de volumen)',
@@ -406,11 +565,11 @@ export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
   },
   {
     id: 'proto-shoulder-pending',
-    name: 'Hombro / Abdomen / Pelvis / CardioRM (Pendientes)',
+    name: 'Hombro / Abdomen / CardioRM (Pendientes)',
     region: 'Hombro',
     fieldStrength: 1.5,
     available: false,
-    description: 'Anatomías planificadas para Fase 6 (ver PENDIENTES.md).',
+    description: 'Anatomías planificadas para futuras versiones (ver PENDIENTES.md).',
     sequences: [],
   },
 ];
