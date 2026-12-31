@@ -75,6 +75,8 @@ export function createDefaultSequenceParams(
     profileOrder: 'LINEAR',
     driveEquilibrium: false,
     mtc: false,
+    dixonOutput: 'WATER',
+    contrastPhase: 'PRE',
     matrixFreq: 256,
     matrixPhase: 224,
     reconMatrix: 320,
@@ -131,12 +133,12 @@ export function createDefaultSequenceParams(
     case 'T2_TSE':
       return {
         ...base,
-        tr: field === 3.0 ? 4500 : 4000,
+        tr: field === 3.0 ? 4800 : 4000,
         te: 100,
         flipAngle: 90,
-        turboFactor: 16,
+        turboFactor: field === 3.0 ? 14 : 16,
         echoSpacing: 11,
-        refocusingAngle: 150,
+        refocusingAngle: field === 3.0 ? 120 : 145,
         matrixFreq: 288,
         matrixPhase: 240,
         bandwidthHzPx: 220,
@@ -147,16 +149,33 @@ export function createDefaultSequenceParams(
     case 'PD_TSE':
       return {
         ...base,
-        tr: 3200,
-        te: 18,
+        tr: 3400,
+        te: 28,
         flipAngle: 90,
-        turboFactor: 8,
+        turboFactor: 10,
         echoSpacing: 9,
-        refocusingAngle: 160,
-        matrixFreq: 256,
-        matrixPhase: 224,
+        refocusingAngle: field === 3.0 ? 120 : 145,
+        matrixFreq: 288,
+        matrixPhase: 240,
         bandwidthHzPx: 210,
         nsa: 1,
+      };
+
+    case 'PD_FS':
+      return {
+        ...base,
+        tr: 3600,
+        te: 32,
+        flipAngle: 90,
+        turboFactor: 10,
+        echoSpacing: 9.5,
+        refocusingAngle: field === 3.0 ? 120 : 135,
+        fatSuppression: 'SPAIR',
+        matrixFreq: 288,
+        matrixPhase: 240,
+        bandwidthHzPx: 220,
+        senseFactor: 1.5,
+        nsa: 2,
       };
 
     case 'FLAIR':
@@ -168,7 +187,7 @@ export function createDefaultSequenceParams(
         flipAngle: 90,
         turboFactor: 22,
         echoSpacing: 10.5,
-        refocusingAngle: 140,
+        refocusingAngle: field === 3.0 ? 120 : 140,
         matrixFreq: 256,
         matrixPhase: 208,
         bandwidthHzPx: 240,
@@ -179,16 +198,16 @@ export function createDefaultSequenceParams(
     case 'STIR':
       return {
         ...base,
-        tr: 4200,
+        tr: 4500,
         te: 60,
         ti: field === 3.0 ? 210 : 165,
         flipAngle: 90,
         turboFactor: 12,
         echoSpacing: 10,
-        refocusingAngle: 150,
+        refocusingAngle: field === 3.0 ? 120 : 140,
         fatSuppression: 'STIR',
         matrixFreq: 256,
-        matrixPhase: 192,
+        matrixPhase: 208,
         bandwidthHzPx: 230,
         nsa: 2,
       };
@@ -256,6 +275,113 @@ export function createDefaultSequenceParams(
         bandwidthHzPx: 240,
         senseFactor: 2.0,
         compressedSense: true,
+        nsa: 1,
+      };
+
+    case 'THRIVE_LAVA':
+      return {
+        ...base,
+        mode: '3D',
+        stacks: [
+          createStack('AXIAL', {
+            numSlices: 44,
+            sliceThickness: 3.0,
+            gap: 0,
+            fovRead: 360,
+            fovPhase: 280,
+            phaseDirection: 'AP',
+            center: { x: 0, y: 0, z: 0 },
+          }),
+        ],
+        tr: 4.2,
+        te: 2.0,
+        flipAngle: 10,
+        fatSuppression: 'SPAIR',
+        contrastPhase: 'PORTAL_VENOUS',
+        matrixFreq: 256,
+        matrixPhase: 192,
+        bandwidthHzPx: 520,
+        senseFactor: 2.2,
+        compressedSense: true,
+        csSenseFactor: 2.5,
+        breathHold: true,
+        nsa: 1,
+      };
+
+    case 'DIXON':
+      return {
+        ...base,
+        mode: '3D',
+        stacks: [
+          createStack('AXIAL', {
+            numSlices: 40,
+            sliceThickness: 3.5,
+            gap: 0,
+            fovRead: 360,
+            fovPhase: 280,
+            phaseDirection: 'AP',
+            center: { x: 0, y: 0, z: 0 },
+          }),
+        ],
+        tr: 5.8,
+        te: 2.3,
+        flipAngle: 10,
+        fatSuppression: 'DIXON',
+        dixonOutput: 'OUT_PHASE',
+        matrixFreq: 256,
+        matrixPhase: 192,
+        bandwidthHzPx: 620,
+        senseFactor: 2.0,
+        breathHold: true,
+        nsa: 1,
+      };
+
+    case 'TOF_MRA':
+      return {
+        ...base,
+        mode: '3D',
+        stacks: [
+          createStack('AXIAL', {
+            numSlices: 40,
+            sliceThickness: 1.6,
+            gap: 0,
+            fovRead: 200,
+            fovPhase: 180,
+            center: { x: 0, y: 0, z: 0 },
+          }),
+        ],
+        tr: 23,
+        te: 3.5,
+        flipAngle: 18,
+        mtc: true,
+        matrixFreq: 320,
+        matrixPhase: 224,
+        bandwidthHzPx: 220,
+        senseFactor: 2.0,
+        nsa: 1,
+      };
+
+    case 'SWI':
+      return {
+        ...base,
+        mode: '3D',
+        stacks: [
+          createStack('AXIAL', {
+            numSlices: 36,
+            sliceThickness: 2.0,
+            gap: 0,
+            fovRead: 230,
+            fovPhase: 200,
+            center: { x: 0, y: 0, z: 6 },
+          }),
+        ],
+        tr: 31,
+        te: 24,
+        flipAngle: 15,
+        matrixFreq: 288,
+        matrixPhase: 224,
+        bandwidthHzPx: 140,
+        senseFactor: 2.0,
         nsa: 1,
       };
 
@@ -379,19 +505,19 @@ export function createBrainProtocol(field: FieldStrength = 1.5): ProtocolTemplat
 export function createCervicalSpineProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
   return {
     id: 'proto-cspine',
-    name: 'Columna Cervical Estándar (C1–T2)',
+    name: 'Columna Cervical Completa (C1–T2 + Cuello)',
     region: 'Columna Cervical',
     fieldStrength: field,
     available: true,
     description:
-      'Protocolo de columna cervical real (PAM50 T1+T2): Survey, T2 TSE sagital, T1 SE sagital, STIR sagital y T2* FFE axial sobre médula y forámenes.',
+      'Columna cervical FOV completo real (C1–T2, base de cráneo, tráquea y grasa posterior): Survey, T2 TSE sagital, T1 SE sagital, STIR sagital (supresión grasa posterior) y T2* FFE axial.',
     sequences: [
       {
         name: 'Survey / Localizer Cervical',
         type: 'SURVEY',
         params: {
           ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 220, fovPhase: 160, center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 250, fovPhase: 220, center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
@@ -399,9 +525,9 @@ export function createCervicalSpineProtocol(field: FieldStrength = 1.5): Protoco
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 240, fovPhase: 220, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
           matrixFreq: 320,
-          matrixPhase: 224,
+          matrixPhase: 240,
         },
       },
       {
@@ -409,15 +535,15 @@ export function createCervicalSpineProtocol(field: FieldStrength = 1.5): Protoco
         type: 'T1_SE',
         params: {
           ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.0, gap: 0.3, fovRead: 240, fovPhase: 220, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'STIR Sagital Cervical',
+        name: 'STIR Sagital Cervical (FatSat)',
         type: 'STIR',
         params: {
           ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 240, fovPhase: 220, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
@@ -425,61 +551,363 @@ export function createCervicalSpineProtocol(field: FieldStrength = 1.5): Protoco
         type: 'GRE_FFE',
         params: {
           ...createDefaultSequenceParams('GRE_FFE', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 24, sliceThickness: 3.0, gap: 0.5, fovRead: 150, fovPhase: 150, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('AXIAL', { numSlices: 22, sliceThickness: 3.0, gap: 0.5, fovRead: 180, fovPhase: 180, phaseDirection: 'RL', center: { x: 0, y: 0, z: -15 } })],
         },
       },
     ],
   };
 }
 
-export function createThoracicSpineProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+export function createLumbarSpineProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
   return {
-    id: 'proto-tspine',
-    name: 'Columna Dorsal Estándar (T1–T12)',
-    region: 'Columna Dorsal',
+    id: 'proto-lspine',
+    name: 'Columna Lumbar / Dorsal Baja (T11–S1)',
+    region: 'Columna Lumbar',
     fieldStrength: field,
     available: true,
     description:
-      'Protocolo de columna dorsal real (PAM50 T1+T2): Survey, T2 TSE sagital, T1 SE sagital, STIR sagital y T2 TSE axial.',
+      'Columna lumbar completa real con discos, canal raquídeo, musculatura paravertebral y grasa posterior: Survey, T2 TSE sagital, T1 SE sagital, STIR sagital y T2 TSE axial.',
     sequences: [
       {
-        name: 'Survey / Localizer Dorsal',
+        name: 'Survey / Localizer Lumbar',
         type: 'SURVEY',
         params: {
           ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 250, fovPhase: 160, center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 280, fovPhase: 260, center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'T2W_TSE Sagital Dorsal',
+        name: 'T2W_TSE Sagital Lumbar',
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 4.0, gap: 0.4, fovRead: 280, fovPhase: 260, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'T1W_SE Sagital Dorsal',
+        name: 'T1W_SE Sagital Lumbar',
         type: 'T1_SE',
         params: {
           ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 3.5, gap: 0.4, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 4.0, gap: 0.4, fovRead: 280, fovPhase: 260, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'STIR Sagital Dorsal',
+        name: 'STIR Sagital Lumbar (Supresión Grasa)',
         type: 'STIR',
         params: {
           ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 4.0, gap: 0.5, fovRead: 250, fovPhase: 150, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('SAGITTAL', { numSlices: 15, sliceThickness: 4.0, gap: 0.4, fovRead: 280, fovPhase: 260, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'T2W_TSE Axial Dorsal',
+        name: 'T2W_TSE Axial L4–S1',
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 4.0, gap: 0.5, fovRead: 160, fovPhase: 160, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('AXIAL', { numSlices: 18, sliceThickness: 4.0, gap: 0.4, fovRead: 220, fovPhase: 220, phaseDirection: 'RL', center: { x: 0, y: 0, z: -20 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createShoulderProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-shoulder',
+    name: 'Hombro Real (Manguito Rotador)',
+    region: 'Hombro',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo MSK de Hombro real: Survey, PD FatSat Coronal Oblicuo, T1 SE Coronal Oblicuo, PD FatSat Axial, T2 TSE Sagital Oblicuo y STIR Coronal.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Hombro',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 220, fovPhase: 220, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Coronal Oblicuo',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 19, sliceThickness: 3.5, gap: 0.4, fovRead: 180, fovPhase: 180, angFH: -25, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Coronal Oblicuo',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 19, sliceThickness: 3.5, gap: 0.4, fovRead: 180, fovPhase: 180, angFH: -25, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Axial Hombro',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.5, gap: 0.4, fovRead: 180, fovPhase: 180, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Sagital Oblicuo',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 17, sliceThickness: 4.0, gap: 0.4, fovRead: 180, fovPhase: 180, angFH: -25, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'STIR Coronal Hombro',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 17, sliceThickness: 4.0, gap: 0.4, fovRead: 180, fovPhase: 180, angFH: -25, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createElbowProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-elbow',
+    name: 'Codo Estándar (MSK)',
+    region: 'Codo',
+    fieldStrength: field,
+    available: true,
+    description: 'Protocolo MSK de Codo: Survey, PD FatSat Coronal, T1 SE Coronal, PD FatSat Axial y STIR Sagital.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Codo',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 5, gap: 2, fovRead: 150, fovPhase: 150, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Coronal Codo',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 140, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Coronal Codo',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 140, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Codo',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.5, gap: 0.4, fovRead: 130, fovPhase: 130, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Codo',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 17, sliceThickness: 3.5, gap: 0.3, fovRead: 140, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createWristProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-wrist',
+    name: 'Muñeca Alta Resolución (Carpo / TFCC)',
+    region: 'Muñeca',
+    fieldStrength: field,
+    available: true,
+    description: 'Protocolo MSK de Muñeca: Survey, PD FatSat Coronal, T1 SE Coronal, STIR Coronal, PD FatSat Axial (túnel carpiano).',
+    sequences: [
+      {
+        name: 'Survey / Localizer Muñeca',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 9, sliceThickness: 4, gap: 2, fovRead: 120, fovPhase: 120, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS Coronal Muñeca (Carpo)',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 16, sliceThickness: 2.5, gap: 0.2, fovRead: 110, fovPhase: 110, center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Coronal Muñeca',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 16, sliceThickness: 2.5, gap: 0.2, fovRead: 110, fovPhase: 110, center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'STIR Coronal Muñeca',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 16, sliceThickness: 2.5, gap: 0.3, fovRead: 110, fovPhase: 110, center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Túnel Carpiano',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 100, fovPhase: 100, center: { x: 0, y: 0, z: 8 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createHandProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-hand',
+    name: 'Mano Completa (MSK / Artritis)',
+    region: 'Mano',
+    fieldStrength: field,
+    available: true,
+    description: 'Protocolo de Mano: Survey, T1 SE Coronal, STIR Coronal, PD FatSat Axial y THRIVE / LAVA 3D FatSat Post-contraste.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Mano',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 9, sliceThickness: 4, gap: 2, fovRead: 190, fovPhase: 150, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Coronal Mano',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 16, sliceThickness: 2.5, gap: 0.3, fovRead: 180, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'STIR Coronal Mano',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 16, sliceThickness: 2.5, gap: 0.3, fovRead: 180, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Mano',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 22, sliceThickness: 3.5, gap: 0.5, fovRead: 130, fovPhase: 100, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'THRIVE / LAVA 3D Coronal (+Gd)',
+        type: 'THRIVE_LAVA',
+        params: {
+          ...createDefaultSequenceParams('THRIVE_LAVA', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 28, sliceThickness: 1.5, gap: 0, fovRead: 180, fovPhase: 140, center: { x: 0, y: 0, z: 0 } })],
+          contrastPhase: 'PORTAL_VENOUS',
+        },
+      },
+    ],
+  };
+}
+
+export function createAbdomenProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-abdomen',
+    name: 'Abdomen Completo Real (THRIVE / LAVA + mDIXON)',
+    region: 'Abdomen',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo hepático/abdominal completo real (Hígado, Bazo, Riñones, Vesícula, Aorta, VCI): Survey, T2 TSE, mDIXON In/Out/Water/Fat, THRIVE/LAVA 3D Dinámico (Pre/Arterial/Portal), STIR y DWI/ADC.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Abdomen',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 8, gap: 6, fovRead: 380, fovPhase: 300, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Axial Abdomen',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 26, sliceThickness: 6.0, gap: 1.0, fovRead: 360, fovPhase: 280, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          respiratoryTrigger: true,
+        },
+      },
+      {
+        name: 'mDIXON / LAVA-Flex Axial (Out-Phase)',
+        type: 'DIXON',
+        params: {
+          ...createDefaultSequenceParams('DIXON', 'AXIAL', field),
+          dixonOutput: 'OUT_PHASE',
+        },
+      },
+      {
+        name: 'THRIVE / LAVA 3D Pre-Contraste',
+        type: 'THRIVE_LAVA',
+        params: {
+          ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', field),
+          contrastPhase: 'PRE',
+        },
+      },
+      {
+        name: 'THRIVE / LAVA 3D Fase Arterial',
+        type: 'THRIVE_LAVA',
+        params: {
+          ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', field),
+          contrastPhase: 'ARTERIAL',
+        },
+      },
+      {
+        name: 'THRIVE / LAVA 3D Fase Venosa Portal',
+        type: 'THRIVE_LAVA',
+        params: {
+          ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', field),
+          contrastPhase: 'PORTAL_VENOUS',
+        },
+      },
+      {
+        name: 'STIR Coronal Abdomen (Supresión Grasa)',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 24, sliceThickness: 6.0, gap: 1.0, fovRead: 360, fovPhase: 320, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'DWI_EPI Axial Abdomen (+ADC)',
+        type: 'DWI',
+        params: {
+          ...createDefaultSequenceParams('DWI', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 26, sliceThickness: 6.0, gap: 1.0, fovRead: 360, fovPhase: 280, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          bValues: [0, 500, 1000],
         },
       },
     ],
@@ -489,54 +917,71 @@ export function createThoracicSpineProtocol(field: FieldStrength = 1.5): Protoco
 export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemplate {
   return {
     id: 'proto-prostate',
-    name: 'Pelvis / Próstata Multiparamétrico (3.0 T)',
+    name: 'Pelvis Completa + Próstata mpRM (3.0 T)',
     region: 'Próstata',
     fieldStrength: field,
     available: true,
     description:
-      'Protocolo pélvico/prostático real (TCIA PROSTATEx): Survey, T2 TSE alta resolución en 3 planos (Axial, Sagital, Coronal) y DWI/ADC axial.',
+      'Pelvis humana completa real (Sacro, Caderas, Vejiga, Recto, Grasa subcutánea) con foco de alta resolución en Próstata: Survey pelvis completa, T2 Sagital, T2 Axial alta resolución, STIR pelvis, THRIVE/LAVA dinámico y DWI/ADC.',
     sequences: [
       {
-        name: 'Survey / Localizer Pelvis',
+        name: 'Survey Pelvis Completa',
         type: 'SURVEY',
         params: {
           ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 5, gap: 2, fovRead: 200, fovPhase: 200, center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 8, gap: 6, fovRead: 360, fovPhase: 280, center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
-        name: 'T2W_TSE Axial Alta Res (Próstata)',
+        name: 'T2W_TSE Sagital Pelvis Completa',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 21, sliceThickness: 4.0, gap: 0.4, fovRead: 260, fovPhase: 260, phaseDirection: 'AP', center: { x: 0, y: 5, z: -20 } })],
+        },
+      },
+      {
+        name: 'T2W_TSE Axial Alta Res (Foco Próstata)',
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.0, fovRead: 190, fovPhase: 190, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 200, fovPhase: 200, phaseDirection: 'RL', center: { x: 10, y: 3, z: -65 } })],
           matrixFreq: 320,
           matrixPhase: 288,
           nsa: 2,
         },
       },
       {
-        name: 'T2W_TSE Sagital Pelvis',
-        type: 'T2_TSE',
-        params: {
-          ...createDefaultSequenceParams('T2_TSE', 'SAGITTAL', field),
-          stacks: [createStack('SAGITTAL', { numSlices: 17, sliceThickness: 3.0, gap: 0.3, fovRead: 190, fovPhase: 190, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
-        },
-      },
-      {
-        name: 'T2W_TSE Coronal Pelvis',
+        name: 'T2W_TSE Coronal Alta Res (Próstata)',
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'CORONAL', field),
-          stacks: [createStack('CORONAL', { numSlices: 17, sliceThickness: 3.0, gap: 0.3, fovRead: 190, fovPhase: 190, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('CORONAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 210, phaseDirection: 'RL', center: { x: 10, y: 3, z: -60 } })],
         },
       },
       {
-        name: 'DWI_EPI Axial (+ADC)',
+        name: 'STIR Coronal Pelvis Completa',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 24, sliceThickness: 5.0, gap: 0.5, fovRead: 360, fovPhase: 280, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'THRIVE / LAVA 3D Pelvis Dinámico (+Gd)',
+        type: 'THRIVE_LAVA',
+        params: {
+          ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 32, sliceThickness: 3.0, gap: 0, fovRead: 300, fovPhase: 240, phaseDirection: 'AP', center: { x: 5, y: 3, z: -55 } })],
+          contrastPhase: 'PORTAL_VENOUS',
+        },
+      },
+      {
+        name: 'DWI_EPI Axial Próstata (+ADC)',
         type: 'DWI',
         params: {
           ...createDefaultSequenceParams('DWI', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.0, fovRead: 190, fovPhase: 190, phaseDirection: 'AP', center: { x: 0, y: 0, z: 0 } })],
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 210, fovPhase: 210, phaseDirection: 'AP', center: { x: 10, y: 3, z: -65 } })],
           bValues: [0, 1000, 2000],
         },
       },
@@ -546,30 +991,12 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
 
 export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
   {
-    id: 'proto-lspine-pending',
-    name: 'Columna Lumbar (Pendiente de volumen)',
-    region: 'Columna Lumbar',
-    fieldStrength: 1.5,
-    available: false,
-    description: 'Estructura preparada para ampliación futura (T1/T2/STIR sagital y axial lumbar).',
-    sequences: [],
-  },
-  {
     id: 'proto-knee-pending',
-    name: 'Rodilla (Pendiente de volumen)',
+    name: 'Rodilla / Tobillo / Mama / CardioRM (Próximamente)',
     region: 'Rodilla',
     fieldStrength: 1.5,
     available: false,
-    description: 'Estructura preparada para ampliación futura (PD FatSat, T1 coronal, T2 sagital).',
-    sequences: [],
-  },
-  {
-    id: 'proto-shoulder-pending',
-    name: 'Hombro / Abdomen / CardioRM (Pendientes)',
-    region: 'Hombro',
-    fieldStrength: 1.5,
-    available: false,
-    description: 'Anatomías planificadas para futuras versiones (ver PENDIENTES.md).',
+    description: 'Anatomías adicionales planificadas (también podés importar cualquier NIfTI/DICOM local en Paciente / Equipo).',
     sequences: [],
   },
 ];

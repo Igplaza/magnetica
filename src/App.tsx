@@ -18,14 +18,20 @@ import type {
 import { generateBrainPhantom, generateQAPhantom } from './anatomy/brainPhantom';
 import { loadBundledAnatomyVolume, type BundledAnatomyKey } from './anatomy/realBrainLoader';
 import { buildTissueSignalLUT, computeDynamicMetrics } from './physics/mriPhysics';
+import { getStackBasis } from './geometry/mprEngine';
 import { acquireSingleSlice, computeAdcSliceFromDwi } from './reconstruction/kspaceEngine';
 import {
+  createAbdomenProtocol,
   createBrainProtocol,
   createCervicalSpineProtocol,
   createDefaultSequenceParams,
+  createElbowProtocol,
+  createHandProtocol,
+  createLumbarSpineProtocol,
   createProstateProtocol,
   createScannerConfig,
-  createThoracicSpineProtocol,
+  createShoulderProtocol,
+  createWristProtocol,
   DEFAULT_PATIENT,
   instantiateProtocolSequences,
   PENDING_ANATOMY_PROTOCOLS,
@@ -45,6 +51,22 @@ import { ScanControlBar } from './components/ScanControlBar';
 import { KSpaceLab } from './components/KSpaceLab';
 import { TeachingPanel } from './components/TeachingPanel';
 import { PatientEquipmentView } from './components/PatientEquipmentView';
+
+function buildDefaultProtocols(): ProtocolTemplate[] {
+  return [
+    createBrainProtocol(1.5),
+    createBrainProtocol(3.0),
+    createCervicalSpineProtocol(1.5),
+    createLumbarSpineProtocol(1.5),
+    createShoulderProtocol(1.5),
+    createElbowProtocol(1.5),
+    createWristProtocol(1.5),
+    createHandProtocol(1.5),
+    createAbdomenProtocol(1.5),
+    createProstateProtocol(3.0),
+    ...PENDING_ANATOMY_PROTOCOLS,
+  ];
+}
 
 export function App() {
   // Lazy-init fallback 3D phantoms; real human brain MRI loads automatically on mount
@@ -70,14 +92,7 @@ export function App() {
   const [patient, setPatient] = useState<PatientRecord>(DEFAULT_PATIENT);
   const [scanner, setScanner] = useState<ScannerConfig>(() => createScannerConfig(1.5));
 
-  const [protocols, setProtocols] = useState<ProtocolTemplate[]>(() => [
-    createBrainProtocol(1.5),
-    createBrainProtocol(3.0),
-    createCervicalSpineProtocol(1.5),
-    createThoracicSpineProtocol(1.5),
-    createProstateProtocol(3.0),
-    ...PENDING_ANATOMY_PROTOCOLS,
-  ]);
+  const [protocols, setProtocols] = useState<ProtocolTemplate[]>(() => buildDefaultProtocols());
   const [activeProtocolId, setActiveProtocolId] = useState<string>('proto-brain-1.5');
   const [sequences, setSequences] = useState<SequenceItem[]>(() =>
     instantiateProtocolSequences(createBrainProtocol(1.5))
@@ -95,6 +110,11 @@ export function App() {
   const [acquiredSeries, setAcquiredSeries] = useState<AcquiredSeries[]>([]);
   const [selectedSeriesId, setSelectedSeriesId] = useState<string | null>(null);
   const [surveyAcquired, setSurveyAcquired] = useState<boolean>(false);
+
+  // Acquired series loaded as anatomical planning references inside MPR viewports
+  const [planningRefSeries, setPlanningRefSeries] = useState<
+    Partial<Record<'AXIAL' | 'SAGITTAL' | 'CORONAL', AcquiredSeries>>
+  >({});
 
   // Synchronized 3D crosshair & viewport UI state
   const [crosshairMm, setCrosshairMm] = useState<Vec3>({ x: 0, y: 0, z: 10 });
@@ -173,6 +193,36 @@ export function App() {
     }));
   };
 
+  const handleUseSeriesAsPlanningRef = (series: AcquiredSeries) => {
+    const stack =
+      series.paramsSnapshot.stacks[series.paramsSnapshot.activeStackIndex] ??
+      series.paramsSnapshot.stacks[0];
+    let targetPlane: 'AXIAL' | 'SAGITTAL' | 'CORONAL' = 'AXIAL';
+    if (stack.orientation === 'AXIAL' || stack.orientation === 'SAGITTAL' || stack.orientation === 'CORONAL') {
+      targetPlane = stack.orientation;
+    } else {
+      const { n } = getStackBasis(stack);
+      const ax = Math.abs(n.x);
+      const ay = Math.abs(n.y);
+      const az = Math.abs(n.z);
+      if (ax >= ay && ax >= az) targetPlane = 'SAGITTAL';
+      else if (ay >= ax && ay >= az) targetPlane = 'CORONAL';
+      else targetPlane = 'AXIAL';
+    }
+    setPlanningRefSeries((prev) => ({ ...prev, [targetPlane]: series }));
+    setSurveyAcquired(true);
+    setActivePane(targetPlane);
+    if (series.slices.length > 0) {
+      const mid = series.slices[Math.floor(series.slices.length / 2)];
+      setCrosshairMm({
+        x: Math.round(mid.centerMm.x * 10) / 10,
+        y: Math.round(mid.centerMm.y * 10) / 10,
+        z: Math.round(mid.centerMm.z * 10) / 10,
+      });
+    }
+    setPhaseLabel(`Referencia de planificación cargada en ${targetPlane}: ${series.sequenceName}`);
+  };
+
   const handleSelectProtocol = (protoId: string) => {
     const found = protocols.find((p) => p.id === protoId);
     if (!found || !found.available) return;
@@ -180,43 +230,72 @@ export function App() {
     const instantiated = instantiateProtocolSequences(found);
     setSequences(instantiated);
     setSelectedSeqId(instantiated[0]?.id ?? null);
+    setPlanningRefSeries({});
 
-    // Automatically load matching real 3D anatomy volume, coil, and study metadata
-    if (found.region === 'Columna Cervical') {
-      loadAndActivateRealAnatomy('CSPINE');
-      setScanner((prev) => ({ ...prev, coil: 'dStream Spine 16ch' }));
-      setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Cervical', studyDescription: 'RM Columna Cervical (Simulación)' }));
-    } else if (found.region === 'Columna Dorsal') {
-      loadAndActivateRealAnatomy('TSPINE');
-      setScanner((prev) => ({ ...prev, coil: 'dStream Spine 16ch' }));
-      setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Dorsal', studyDescription: 'RM Columna Dorsal (Simulación)' }));
-    } else if (found.region === 'Próstata' || found.region === 'Pelvis') {
-      loadAndActivateRealAnatomy('PROSTATE');
-      setScanner({ ...createScannerConfig(3.0), coil: 'dStream Torso 32ch' });
-      setPatient((prev) => ({ ...prev, anatomyRegion: 'Próstata', studyDescription: 'RM Pelvis / Próstata mpRM (Simulación)' }));
-    } else {
-      loadAndActivateRealAnatomy('BRAIN');
-      setScanner((prev) => ({ ...prev, coil: prev.fieldStrength === 3.0 ? 'dStream Head 32ch' : 'dStream HeadNeck 20ch' }));
-      setPatient((prev) => ({ ...prev, anatomyRegion: 'Cerebro', studyDescription: 'RM Encéfalo sin contraste (Simulación)' }));
+    // Automatically load matching 3D anatomy volume, B0 field, coil, and study metadata
+    const baseScanner = createScannerConfig(found.fieldStrength);
+    switch (found.region) {
+      case 'Columna Cervical':
+        loadAndActivateRealAnatomy('CSPINE');
+        setScanner({ ...baseScanner, coil: 'dStream Spine 16ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Cervical', studyDescription: 'RM Columna Cervical Completa (Simulación)' }));
+        break;
+      case 'Columna Lumbar':
+        loadAndActivateRealAnatomy('LSPINE');
+        setScanner({ ...baseScanner, coil: 'dStream Spine 16ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Columna Lumbar', studyDescription: 'RM Columna Lumbar (Simulación)' }));
+        break;
+      case 'Hombro':
+        loadAndActivateRealAnatomy('SHOULDER');
+        setScanner({ ...baseScanner, coil: 'dStream Shoulder 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Hombro', studyDescription: 'RM Hombro — Manguito Rotador (Simulación)' }));
+        break;
+      case 'Codo':
+        loadAndActivateRealAnatomy('ELBOW');
+        setScanner({ ...baseScanner, coil: 'dStream Flex-M / Elbow 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Codo', studyDescription: 'RM Codo MSK (Simulación)' }));
+        break;
+      case 'Muñeca':
+        loadAndActivateRealAnatomy('WRIST');
+        setScanner({ ...baseScanner, coil: 'dStream Wrist / Hand 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Muñeca', studyDescription: 'RM Muñeca / Carpo (Simulación)' }));
+        break;
+      case 'Mano':
+        loadAndActivateRealAnatomy('HAND');
+        setScanner({ ...baseScanner, coil: 'dStream Wrist / Hand 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Mano', studyDescription: 'RM Mano Completa (Simulación)' }));
+        break;
+      case 'Abdomen':
+        loadAndActivateRealAnatomy('ABDOMEN');
+        setScanner({ ...baseScanner, coil: 'dStream Torso 32ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Abdomen', studyDescription: 'RM Abdomen Dinámico THRIVE/LAVA (Simulación)' }));
+        break;
+      case 'Próstata':
+      case 'Pelvis':
+        loadAndActivateRealAnatomy('PROSTATE');
+        setScanner({ ...baseScanner, coil: 'dStream Torso 32ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Próstata', studyDescription: 'RM Pelvis Completa + Próstata mpRM (Simulación)' }));
+        break;
+      default:
+        loadAndActivateRealAnatomy('BRAIN');
+        setScanner({
+          ...baseScanner,
+          coil: found.fieldStrength === 3.0 ? 'dStream Head 32ch' : 'dStream HeadNeck 20ch',
+        });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Cerebro', studyDescription: 'RM Encéfalo sin contraste (Simulación)' }));
+        break;
     }
   };
 
   const handleRestoreProtocols = () => {
-    const brain15 = createBrainProtocol(1.5);
-    const brain30 = createBrainProtocol(3.0);
-    setProtocols([
-      brain15,
-      brain30,
-      createCervicalSpineProtocol(1.5),
-      createThoracicSpineProtocol(1.5),
-      createProstateProtocol(3.0),
-      ...PENDING_ANATOMY_PROTOCOLS,
-    ]);
-    const target = scanner.fieldStrength === 3.0 ? brain30 : brain15;
+    const allProtos = buildDefaultProtocols();
+    setProtocols(allProtos);
+    const target = scanner.fieldStrength === 3.0 ? allProtos[1] : allProtos[0];
     setActiveProtocolId(target.id);
     const instantiated = instantiateProtocolSequences(target);
     setSequences(instantiated);
     setSelectedSeqId(instantiated[0]?.id ?? null);
+    setPlanningRefSeries({});
     loadAndActivateRealAnatomy('BRAIN');
   };
 
@@ -653,6 +732,14 @@ export function App() {
                 stack={activeStack}
                 onStackChange={updateActiveStack}
                 surveyAcquired={surveyAcquired}
+                referenceSeries={planningRefSeries.AXIAL ?? null}
+                onClearReference={() =>
+                  setPlanningRefSeries((prev) => {
+                    const next = { ...prev };
+                    delete next.AXIAL;
+                    return next;
+                  })
+                }
                 isMaximized={maximizedPane === 'AXIAL'}
                 onToggleMaximize={() => setMaximizedPane((p) => (p === 'AXIAL' ? 'NONE' : 'AXIAL'))}
                 isActive={activePane === 'AXIAL'}
@@ -672,6 +759,14 @@ export function App() {
                 stack={activeStack}
                 onStackChange={updateActiveStack}
                 surveyAcquired={surveyAcquired}
+                referenceSeries={planningRefSeries.SAGITTAL ?? null}
+                onClearReference={() =>
+                  setPlanningRefSeries((prev) => {
+                    const next = { ...prev };
+                    delete next.SAGITTAL;
+                    return next;
+                  })
+                }
                 isMaximized={maximizedPane === 'SAGITTAL'}
                 onToggleMaximize={() => setMaximizedPane((p) => (p === 'SAGITTAL' ? 'NONE' : 'SAGITTAL'))}
                 isActive={activePane === 'SAGITTAL'}
@@ -691,6 +786,14 @@ export function App() {
                 stack={activeStack}
                 onStackChange={updateActiveStack}
                 surveyAcquired={surveyAcquired}
+                referenceSeries={planningRefSeries.CORONAL ?? null}
+                onClearReference={() =>
+                  setPlanningRefSeries((prev) => {
+                    const next = { ...prev };
+                    delete next.CORONAL;
+                    return next;
+                  })
+                }
                 isMaximized={maximizedPane === 'CORONAL'}
                 onToggleMaximize={() => setMaximizedPane((p) => (p === 'CORONAL' ? 'NONE' : 'CORONAL'))}
                 isActive={activePane === 'CORONAL'}
@@ -703,6 +806,10 @@ export function App() {
                 seriesList={acquiredSeries}
                 selectedSeriesId={selectedSeriesId}
                 onSelectSeries={setSelectedSeriesId}
+                onUseAsPlanningRef={handleUseSeriesAsPlanningRef}
+                activePlanningRefIds={Object.values(planningRefSeries)
+                  .filter((s): s is AcquiredSeries => Boolean(s))
+                  .map((s) => s.id)}
                 isMaximized={maximizedPane === 'ACQUIRED'}
                 onToggleMaximize={() => setMaximizedPane((p) => (p === 'ACQUIRED' ? 'NONE' : 'ACQUIRED'))}
                 isActive={activePane === 'ACQUIRED'}
@@ -757,18 +864,31 @@ export function App() {
               handleSelectProtocol(scanner.fieldStrength === 3.0 ? 'proto-brain-3' : 'proto-brain-1.5');
             } else if (kind === 'CSPINE') {
               handleSelectProtocol('proto-cspine');
-            } else if (kind === 'TSPINE') {
-              handleSelectProtocol('proto-tspine');
+            } else if (kind === 'LSPINE') {
+              handleSelectProtocol('proto-lspine');
+            } else if (kind === 'SHOULDER') {
+              handleSelectProtocol('proto-shoulder');
+            } else if (kind === 'ELBOW') {
+              handleSelectProtocol('proto-elbow');
+            } else if (kind === 'WRIST') {
+              handleSelectProtocol('proto-wrist');
+            } else if (kind === 'HAND') {
+              handleSelectProtocol('proto-hand');
+            } else if (kind === 'ABDOMEN') {
+              handleSelectProtocol('proto-abdomen');
             } else if (kind === 'PROSTATE') {
               handleSelectProtocol('proto-prostate');
             } else if (kind === 'QA') {
+              setPlanningRefSeries({});
               setActiveVolume(qaVolume);
             } else {
+              setPlanningRefSeries({});
               setActiveVolume(brainVolume);
             }
             setSurveyAcquired(true);
           }}
           onImportVolume={(vol) => {
+            setPlanningRefSeries({});
             setActiveVolume(vol);
             setSurveyAcquired(true);
           }}

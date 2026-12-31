@@ -16,7 +16,20 @@ interface PatientEquipmentViewProps {
   scanner: ScannerConfig;
   onScannerChange: (s: ScannerConfig) => void;
   activeVolume: VolumeData;
-  onSwitchVolume: (kind: 'BRAIN_REAL' | 'CSPINE' | 'TSPINE' | 'PROSTATE' | 'BRAIN_PHANTOM' | 'QA') => void;
+  onSwitchVolume: (
+    kind:
+      | 'BRAIN_REAL'
+      | 'CSPINE'
+      | 'LSPINE'
+      | 'SHOULDER'
+      | 'ELBOW'
+      | 'WRIST'
+      | 'HAND'
+      | 'ABDOMEN'
+      | 'PROSTATE'
+      | 'BRAIN_PHANTOM'
+      | 'QA'
+  ) => void;
   onImportVolume: (vol: VolumeData) => void;
   onGoToConsole: () => void;
 }
@@ -26,6 +39,9 @@ const COILS: CoilType[] = [
   'dStream Head 32ch',
   'dStream Spine 16ch',
   'dStream Torso 32ch',
+  'dStream Shoulder 8ch',
+  'dStream Flex-M / Elbow 8ch',
+  'dStream Wrist / Hand 8ch',
   'dStream Knee 16ch',
 ];
 
@@ -253,28 +269,52 @@ export const PatientEquipmentView: React.FC<PatientEquipmentViewProps> = ({
                 Cerebro Humano Real
               </button>
               <button
-                className={`btn ${activeVolume.id === 'magnetica-real-cspine-pam50-v1' ? 'btn-primary' : ''}`}
+                className={`btn ${activeVolume.id === 'magnetica-real-cspine-full-v2' ? 'btn-primary' : ''}`}
                 onClick={() => onSwitchVolume('CSPINE')}
               >
-                Columna Cervical Real
+                Columna Cervical Completa
               </button>
               <button
-                className={`btn ${activeVolume.id === 'magnetica-real-tspine-pam50-v1' ? 'btn-primary' : ''}`}
-                onClick={() => onSwitchVolume('TSPINE')}
+                className={`btn ${activeVolume.id === 'magnetica-real-lspine-full-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('LSPINE')}
               >
-                Columna Dorsal Real
+                Columna Lumbar Real
               </button>
               <button
-                className={`btn ${activeVolume.id === 'magnetica-real-pelvis-prostate-v1' ? 'btn-primary' : ''}`}
+                className={`btn ${activeVolume.id === 'magnetica-real-shoulder-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('SHOULDER')}
+              >
+                Hombro Humano Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-elbow-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('ELBOW')}
+              >
+                Codo Anatómico 3D
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-wrist-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('WRIST')}
+              >
+                Muñeca Anatómica 3D
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-hand-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('HAND')}
+              >
+                Mano Anatómica 3D
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-abdomen-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('ABDOMEN')}
+              >
+                Abdomen Completo Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-real-pelvis-full-v2' ? 'btn-primary' : ''}`}
                 onClick={() => onSwitchVolume('PROSTATE')}
               >
-                Pelvis / Próstata Real
-              </button>
-              <button
-                className={`btn ${activeVolume.id === 'magnetica-brain-3d-v1' ? 'btn-primary' : ''}`}
-                onClick={() => onSwitchVolume('BRAIN_PHANTOM')}
-              >
-                Fantoma Cerebral 3D
+                Pelvis + Próstata Real
               </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-qa-phantom-v1' ? 'btn-primary' : ''}`}

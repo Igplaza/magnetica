@@ -3,6 +3,7 @@ import {
   Circle,
   Columns2,
   Contrast,
+  Crosshair,
   Eye,
   EyeOff,
   Maximize2,
@@ -20,6 +21,8 @@ interface AcquiredViewerProps {
   seriesList: AcquiredSeries[];
   selectedSeriesId: string | null;
   onSelectSeries: (id: string) => void;
+  onUseAsPlanningRef?: (series: AcquiredSeries) => void;
+  activePlanningRefIds?: string[];
   isMaximized: boolean;
   onToggleMaximize: () => void;
   isActive: boolean;
@@ -37,6 +40,8 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
   seriesList,
   selectedSeriesId,
   onSelectSeries,
+  onUseAsPlanningRef,
+  activePlanningRefIds = [],
   isMaximized,
   onToggleMaximize,
   isActive,
@@ -95,6 +100,8 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
     setWl({ width: w, level: l });
   };
 
+  const isPrimaryRef = Boolean(primarySeries && activePlanningRefIds.includes(primarySeries.id));
+
   return (
     <div
       className={`viewport-card ${isActive ? 'active-vp' : ''}`}
@@ -102,14 +109,22 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
       data-testid="acquired-viewer"
     >
       <div className="viewport-toolbar">
-        <div className="viewport-title" style={{ minWidth: 0, flex: 1 }}>
+        <div className="viewport-title" style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
           <span className="plane-badge" style={{ background: '#14332a', color: '#34d399' }}>
-            ADQUIRIDA
+            ADQ
           </span>
           {seriesList.length > 0 ? (
             <select
               className="select"
-              style={{ width: 'auto', maxWidth: 195, padding: '1px 5px', fontSize: 10.5 }}
+              style={{
+                flex: 1,
+                minWidth: 50,
+                maxWidth: 135,
+                padding: '1px 4px',
+                fontSize: 10,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
               value={primarySeries?.id ?? ''}
               onChange={(e) => onSelectSeries(e.target.value)}
               onClick={(e) => e.stopPropagation()}
@@ -122,73 +137,106 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
               ))}
             </select>
           ) : (
-            <span style={{ color: '#64748b', fontSize: 10.5 }}>Sin series adquiridas</span>
+            <span style={{ color: '#64748b', fontSize: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Sin series
+            </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+          {primarySeries && onUseAsPlanningRef && (
+            <button
+              className={`btn ${isPrimaryRef ? 'btn-primary' : ''}`}
+              style={{
+                padding: '1px 5px',
+                fontSize: 9.5,
+                gap: 2,
+                marginRight: 2,
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                borderColor: isPrimaryRef ? '#34d399' : 'rgba(56, 189, 248, 0.45)',
+                color: isPrimaryRef ? '#061318' : '#38bdf8',
+                background: isPrimaryRef ? '#34d399' : 'rgba(56, 189, 248, 0.12)',
+              }}
+              title="Cargar esta serie adquirida en su visor MPR para planificar las siguientes secuencias sobre ella"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUseAsPlanningRef(primarySeries);
+              }}
+              data-testid="use-as-ref-btn"
+            >
+              <Crosshair size={10} /> Plan
+            </button>
+          )}
           <button
             className={`btn-icon ${tool === 'WL' ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="Window / Level (arrastrar)"
             onClick={(e) => {
               e.stopPropagation();
               setTool('WL');
             }}
           >
-            <SlidersHorizontal size={12} />
+            <SlidersHorizontal size={11} />
           </button>
           <button
             className={`btn-icon ${tool === 'RULER' ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="Regla de distancia (mm)"
             onClick={(e) => {
               e.stopPropagation();
               setTool('RULER');
             }}
           >
-            <Ruler size={12} />
+            <Ruler size={11} />
           </button>
           <button
             className={`btn-icon ${tool === 'ROI' ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="ROI circular (Media / DE)"
             onClick={(e) => {
               e.stopPropagation();
               setTool('ROI');
             }}
           >
-            <Circle size={12} />
+            <Circle size={11} />
           </button>
           <button
             className="btn-icon"
+            style={{ padding: '2px 3px' }}
             title="Auto Window/Level"
             onClick={(e) => {
               e.stopPropagation();
               autoWindowLevel();
             }}
           >
-            <Contrast size={12} />
+            <Contrast size={11} />
           </button>
           <button
             className={`btn-icon ${invert ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="Invertir escala de grises"
             onClick={(e) => {
               e.stopPropagation();
               setInvert((v) => !v);
             }}
           >
-            <RotateCcw size={12} />
+            <RotateCcw size={11} />
           </button>
           <button
             className={`btn-icon ${cinePlaying ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="Cine automático"
             onClick={(e) => {
               e.stopPropagation();
               setCinePlaying((v) => !v);
             }}
           >
-            {cinePlaying ? <Pause size={12} /> : <Play size={12} />}
+            {cinePlaying ? <Pause size={11} /> : <Play size={11} />}
           </button>
           <button
             className={`btn-icon ${compareMode ? 'active' : ''}`}
+            style={{ padding: '2px 3px' }}
             title="Comparar dos series lado a lado"
             disabled={seriesList.length < 2}
             onClick={(e) => {
@@ -197,27 +245,29 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
             }}
             data-testid="compare-series-btn"
           >
-            <Columns2 size={12} />
+            <Columns2 size={11} />
           </button>
           <button
             className="btn-icon"
+            style={{ padding: '2px 3px' }}
             title="Mostrar/ocultar datos técnicos"
             onClick={(e) => {
               e.stopPropagation();
               setShowOverlay((v) => !v);
             }}
           >
-            {showOverlay ? <Eye size={12} /> : <EyeOff size={12} />}
+            {showOverlay ? <Eye size={11} /> : <EyeOff size={11} />}
           </button>
           <button
             className="btn-icon"
+            style={{ padding: '2px 3px' }}
             title={isMaximized ? 'Restaurar vista' : 'Maximizar visor'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleMaximize();
             }}
           >
-            {isMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            {isMaximized ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
           </button>
         </div>
       </div>
@@ -238,8 +288,9 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
           style={{
             flex: 1,
             minHeight: 0,
+            minWidth: 0,
             display: 'grid',
-            gridTemplateColumns: secondarySeries ? '1fr 1fr' : '1fr',
+            gridTemplateColumns: secondarySeries ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
             gap: 2,
             background: '#11161e',
           }}
@@ -260,21 +311,23 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
             labelTag={secondarySeries ? 'Serie A' : undefined}
           />
           {secondarySeries && (
-            <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: '1px solid #283344' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, borderLeft: '1px solid #283344' }}>
               <div
                 style={{
-                  padding: '2px 6px',
+                  padding: '2px 5px',
                   background: '#141b25',
                   borderBottom: '1px solid #222c3b',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
+                  gap: 4,
+                  minWidth: 0,
+                  overflow: 'hidden',
                 }}
               >
-                <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 600 }}>Comparación (Serie B)</span>
+                <span style={{ fontSize: 9.5, color: '#fbbf24', fontWeight: 600, flexShrink: 0 }}>B:</span>
                 <select
                   className="select"
-                  style={{ width: 'auto', maxWidth: 160, padding: '1px 4px', fontSize: 10 }}
+                  style={{ flex: 1, minWidth: 0, padding: '1px 3px', fontSize: 9.5 }}
                   value={secondarySeries.id}
                   onChange={(e) => setCompareSeriesId(e.target.value)}
                 >
@@ -584,31 +637,30 @@ const SingleSeriesPane: React.FC<SingleSeriesPaneProps> = ({
               {series.paramsSnapshot.senseFactor}
             </div>
           </div>
-          <div className="vp-overlay-bl" style={labelTag ? { fontSize: 9 } : undefined}>
+          <div className="vp-overlay-bl" style={labelTag ? { fontSize: 8.5 } : undefined}>
             {labelTag ? (
               <div>
-                {stack.sliceThickness}mm/{stack.gap}mm · ({stack.angRL.toFixed(0)}°,{stack.angAP.toFixed(0)}°)
+                {stack.sliceThickness}mm/{stack.gap}mm
               </div>
             ) : (
               <>
                 <div>
-                  FOV {stack.fovRead}×{stack.fovPhase} mm | Mat {series.paramsSnapshot.matrixFreq}×
+                  FOV {stack.fovRead}×{stack.fovPhase} | {series.paramsSnapshot.matrixFreq}×
                   {series.paramsSnapshot.matrixPhase}
                 </div>
                 <div>
-                  Thk {stack.sliceThickness}mm / GAP {stack.gap}mm | Ang ({stack.angRL.toFixed(1)}°,{' '}
-                  {stack.angAP.toFixed(1)}°)
+                  {stack.sliceThickness}mm/{stack.gap}mm · Ang {stack.angRL.toFixed(0)}°,{stack.angAP.toFixed(0)}°
                 </div>
               </>
             )}
           </div>
-          <div className="vp-overlay-br" style={labelTag ? { fontSize: 9 } : undefined}>
+          <div className="vp-overlay-br" style={labelTag ? { fontSize: 8.5 } : undefined}>
             <div>
-              Im {sliceIdx + 1}/{series.slices.length} | {formatDuration(series.metricsSnapshot.scanTimeSec)}
+              Im {sliceIdx + 1}/{series.slices.length} · {formatDuration(series.metricsSnapshot.scanTimeSec)}
             </div>
             <div>
               SNR {series.metricsSnapshot.relativeSnr}
-              {!labelTag ? ` | W:${wl.width} L:${wl.level}` : ''}
+              {!labelTag ? ` · W:${wl.width} L:${wl.level}` : ''}
             </div>
           </div>
         </>

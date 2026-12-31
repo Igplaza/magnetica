@@ -387,6 +387,48 @@ export function applyMriArtifacts(
     }
   }
 
+  // 2b. Chemical Shift Type 2 (India-Ink black boundary rim on mDIXON Out-of-Phase)
+  if (seqType === 'DIXON' && params.dixonOutput === 'OUT_PHASE' && volume.isSegmented) {
+    const inked = new Float32Array(img);
+    const { u, v } = getStackBasis(stack);
+    const sc = getSliceCenter(stack, sliceIndex);
+    const stepU = stack.fovRead / width;
+    const stepV = stack.fovPhase / height;
+    const isFatMask = new Uint8Array(width * height);
+    for (let r = 0; r < height; r++) {
+      const dv = (r - (height - 1) / 2) * stepV;
+      for (let c = 0; c < width; c++) {
+        const du = (c - (width - 1) / 2) * stepU;
+        const p = applyPatientPositionToRAS(
+          {
+            x: sc.x + u.x * du + v.x * dv,
+            y: sc.y + u.y * du + v.y * dv,
+            z: sc.z + u.z * du + v.z * dv,
+          },
+          patient.position,
+          patient.isocenterOffsetMm
+        );
+        const tid = sampleTissueNearest(volume, p);
+        isFatMask[r * width + c] = tid === TissueId.FAT || tid === TissueId.MARROW ? 1 : 0;
+      }
+    }
+    for (let r = 1; r < height - 1; r++) {
+      for (let c = 1; c < width - 1; c++) {
+        const idx = r * width + c;
+        const f = isFatMask[idx];
+        const diffNeighbor =
+          isFatMask[idx - 1] !== f ||
+          isFatMask[idx + 1] !== f ||
+          isFatMask[idx - width] !== f ||
+          isFatMask[idx + width] !== f;
+        if (diffNeighbor && img[idx] > 40) {
+          inked[idx] *= 0.14; // Characteristic black India-ink cancellation rim!
+        }
+      }
+    }
+    img = inked;
+  }
+
   // 3. Aliasing / Wrap-around along Phase axis (vertical/row) when FOV_phase < anatomy
   if (art.enabled && (art.aliasingEnabled || metrics.aliasingRisk)) {
     const wrapped = new Float32Array(img);

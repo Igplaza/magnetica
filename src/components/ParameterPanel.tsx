@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { HelpCircle, Link2, Plus, RotateCcw, Unlink2 } from 'lucide-react';
 import type {
+  ContrastPhase,
+  DixonOutput,
   DynamicMetrics,
   FatSuppressionType,
   PhaseDirection,
@@ -101,6 +103,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
   const isTSE =
     sequence.type === 'T2_TSE' ||
     sequence.type === 'PD_TSE' ||
+    sequence.type === 'PD_FS' ||
     sequence.type === 'FLAIR' ||
     sequence.type === 'STIR';
   const isDWI = sequence.type === 'DWI' || sequence.type === 'ADC';
@@ -108,7 +111,11 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
     sequence.type === 'SURVEY' ||
     sequence.type === 'GRE_FFE' ||
     sequence.type === 'BSSFP' ||
-    sequence.type === 'T1_3D';
+    sequence.type === 'T1_3D' ||
+    sequence.type === 'THRIVE_LAVA' ||
+    sequence.type === 'DIXON' ||
+    sequence.type === 'TOF_MRA' ||
+    sequence.type === 'SWI';
 
   const renderDelta = (curr: number, base: number | undefined, invertGood = false, suffix = '') => {
     if (base === undefined || Math.abs(curr - base) < 0.05) return null;
@@ -393,7 +400,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 type="number"
                 className="input input-mono"
                 min={80}
-                max={350}
+                max={420}
                 step={5}
                 value={stack.fovRead}
                 onChange={(e) => updateActiveStack((s) => ({ ...s, fovRead: Number(e.target.value) || 230 }))}
@@ -414,7 +421,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 type="number"
                 className="input input-mono"
                 min={80}
-                max={350}
+                max={420}
                 step={5}
                 value={stack.fovPhase}
                 onChange={(e) => updateActiveStack((s) => ({ ...s, fovPhase: Number(e.target.value) || 210 }))}
@@ -862,6 +869,56 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 <option value="DIXON">mDIXON (Aprox. Agua)</option>
               </select>
             </div>
+
+            {sequence.type === 'THRIVE_LAVA' && (
+              <div className="param-row">
+                <span className="param-label" style={{ color: '#38bdf8' }}>
+                  Fase Dinámica (+Gd THRIVE/LAVA)
+                </span>
+                <select
+                  className="select"
+                  value={p.contrastPhase ?? 'PORTAL_VENOUS'}
+                  onChange={(e) =>
+                    onUpdateParams((prev) => ({
+                      ...prev,
+                      contrastPhase: e.target.value as ContrastPhase,
+                    }))
+                  }
+                  disabled={disabled}
+                  data-testid="param-contrast-phase"
+                >
+                  <option value="PRE">Pre-Contraste (Basal)</option>
+                  <option value="ARTERIAL">Fase Arterial (~20s · Aorta brillante)</option>
+                  <option value="PORTAL_VENOUS">Fase Venosa Portal (~65s · Hígado/Parénq.)</option>
+                  <option value="DELAYED">Fase Tardía / Equilibrio (~3 min)</option>
+                </select>
+              </div>
+            )}
+
+            {sequence.type === 'DIXON' && (
+              <div className="param-row">
+                <span className="param-label" style={{ color: '#38bdf8' }}>
+                  Salida mDIXON / LAVA-Flex
+                </span>
+                <select
+                  className="select"
+                  value={p.dixonOutput ?? 'OUT_PHASE'}
+                  onChange={(e) =>
+                    onUpdateParams((prev) => ({
+                      ...prev,
+                      dixonOutput: e.target.value as DixonOutput,
+                    }))
+                  }
+                  disabled={disabled}
+                  data-testid="param-dixon-output"
+                >
+                  <option value="OUT_PHASE">Out-of-Phase (Tinta China / India Ink)</option>
+                  <option value="IN_PHASE">In-Phase (En Fase)</option>
+                  <option value="WATER">Solo Agua (Water · FatSat uniforme)</option>
+                  <option value="FAT">Solo Grasa (Fat-only)</option>
+                </select>
+              </div>
+            )}
           </>
         )}
 

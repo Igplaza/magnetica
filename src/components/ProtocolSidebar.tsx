@@ -41,12 +41,17 @@ const ADDABLE_SEQUENCES: { type: SequenceType; label: string }[] = [
   { type: 'T1_SE', label: 'T1 Spin Echo' },
   { type: 'T2_TSE', label: 'T2 Turbo Spin Echo' },
   { type: 'PD_TSE', label: 'PD Turbo Spin Echo' },
+  { type: 'PD_FS', label: 'PD FatSat (SPAIR MSK)' },
   { type: 'FLAIR', label: 'T2 FLAIR' },
-  { type: 'STIR', label: 'STIR (Inversion Recovery)' },
+  { type: 'STIR', label: 'STIR (Supresión Grasa IR)' },
+  { type: 'THRIVE_LAVA', label: 'THRIVE / LAVA 3D T1 FatSat' },
+  { type: 'DIXON', label: 'mDIXON / LAVA-Flex (In/Out/W/F)' },
   { type: 'DWI', label: 'DWI EPI (+ADC)' },
   { type: 'GRE_FFE', label: 'GRE / FFE (T2*)' },
   { type: 'BSSFP', label: 'Balanced SSFP (bFFE)' },
   { type: 'T1_3D', label: 'T1 3D FFE' },
+  { type: 'TOF_MRA', label: '3D TOF Angio-RM' },
+  { type: 'SWI', label: 'SWI Susceptibilidad' },
 ];
 
 export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({

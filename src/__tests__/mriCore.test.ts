@@ -174,4 +174,37 @@ describe('MAGNETICA Core Verification Suite', () => {
     expect(maxErr).toBeLessThan(1e-2);
     expect(buildTissueSignalLUT('T1_SE', createDefaultSequenceParams('T1_SE'), 1.5).length).toBe(16);
   });
+
+  it('verifies STIR fat/marrow suppression vs T2, THRIVE/LAVA dynamic phases, and mDIXON separation', () => {
+    const t2Params = createDefaultSequenceParams('T2_TSE', 'SAGITTAL', 1.5);
+    const stirParams = createDefaultSequenceParams('STIR', 'SAGITTAL', 1.5);
+    const t2Fat = computeTissueSignal(TissueId.FAT, 'T2_TSE', t2Params, 1.5);
+    const stirFat = computeTissueSignal(TissueId.FAT, 'STIR', stirParams, 1.5);
+    const t2Marrow = computeTissueSignal(TissueId.MARROW, 'T2_TSE', t2Params, 1.5);
+    const stirMarrow = computeTissueSignal(TissueId.MARROW, 'STIR', stirParams, 1.5);
+    const stirCsf = computeTissueSignal(TissueId.CSF, 'STIR', stirParams, 1.5);
+    expect(stirFat).toBeLessThan(t2Fat * 0.2);
+    expect(stirMarrow).toBeLessThan(t2Marrow * 0.35);
+    expect(stirCsf).toBeGreaterThan(stirFat * 4);
+
+    // THRIVE / LAVA dynamic contrast: Arterial enhances blood strongly; Portal enhances liver; Fat stays suppressed
+    const thrivePre = { ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', 1.5), contrastPhase: 'PRE' as const };
+    const thriveArt = { ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', 1.5), contrastPhase: 'ARTERIAL' as const };
+    const thrivePv = { ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', 1.5), contrastPhase: 'PORTAL_VENOUS' as const };
+    expect(computeTissueSignal(TissueId.BLOOD, 'THRIVE_LAVA', thriveArt, 1.5)).toBeGreaterThan(
+      computeTissueSignal(TissueId.BLOOD, 'THRIVE_LAVA', thrivePre, 1.5) * 1.4
+    );
+    expect(computeTissueSignal(TissueId.LIVER, 'THRIVE_LAVA', thrivePv, 1.5)).toBeGreaterThan(
+      computeTissueSignal(TissueId.LIVER, 'THRIVE_LAVA', thrivePre, 1.5) * 1.15
+    );
+    expect(computeTissueSignal(TissueId.FAT, 'THRIVE_LAVA', thrivePv, 1.5)).toBeLessThan(120);
+
+    // mDIXON: WATER suppresses fat; FAT keeps fat bright and suppresses CSF
+    const dixonWater = { ...createDefaultSequenceParams('DIXON', 'AXIAL', 1.5), dixonOutput: 'WATER' as const };
+    const dixonFat = { ...createDefaultSequenceParams('DIXON', 'AXIAL', 1.5), dixonOutput: 'FAT' as const };
+    expect(computeTissueSignal(TissueId.FAT, 'DIXON', dixonWater, 1.5)).toBeLessThan(70);
+    expect(computeTissueSignal(TissueId.FAT, 'DIXON', dixonFat, 1.5)).toBeGreaterThan(
+      computeTissueSignal(TissueId.CSF, 'DIXON', dixonFat, 1.5) * 5
+    );
+  });
 });

@@ -1,12 +1,23 @@
 import type { VolumeData } from '../types/mri';
+import { generateElbowVolume, generateHandVolume, generateWristVolume } from './mskVolumes';
 
-export type BundledAnatomyKey = 'BRAIN' | 'CSPINE' | 'TSPINE' | 'PROSTATE';
+export type BundledAnatomyKey =
+  | 'BRAIN'
+  | 'CSPINE'
+  | 'LSPINE'
+  | 'SHOULDER'
+  | 'ELBOW'
+  | 'WRIST'
+  | 'HAND'
+  | 'ABDOMEN'
+  | 'PROSTATE';
 
 interface BundledVolumeMeta {
   id: string;
-  url: string;
+  url?: string;
   name: string;
   sourceLabel: string;
+  generator?: () => VolumeData;
 }
 
 const BUNDLED_VOLUMES: Record<BundledAnatomyKey, BundledVolumeMeta> = {
@@ -18,39 +29,78 @@ const BUNDLED_VOLUMES: Record<BundledAnatomyKey, BundledVolumeMeta> = {
       'RM cerebral humana real anonimizada (Chris Rorden, McCausland Center — CC BY-NC 4.0, ~1.0 mm RAS)',
   },
   CSPINE: {
-    id: 'magnetica-real-cspine-pam50-v1',
+    id: 'magnetica-real-cspine-full-v2',
     url: './volumes/real_cspine_t1_t2.bin.gz',
-    name: 'Columna Cervical Real 3D (C1–T2, T1 + T2)',
+    name: 'Columna Cervical Completa Real 3D (Cuello + C1–T2 + Grasa post.)',
     sourceLabel:
-      'Atlas humano real PAM50 co-registrado T1+T2 (Spinal Cord Toolbox, De Leener et al. — CC BY-SA 4.0, RAS)',
+      'RM cervical humana real FOV completo T1+T2 co-registrada (Spinal Cord Toolbox sct_example_data — MIT/CC, RAS)',
   },
-  TSPINE: {
-    id: 'magnetica-real-tspine-pam50-v1',
-    url: './volumes/real_tspine_t1_t2.bin.gz',
-    name: 'Columna Dorsal Real 3D (T1–T12, T1 + T2)',
+  LSPINE: {
+    id: 'magnetica-real-lspine-full-v1',
+    url: './volumes/real_lspine.bin.gz',
+    name: 'Columna Lumbar / Dorsal Baja Real 3D (T11–S1 + Grasa post.)',
     sourceLabel:
-      'Atlas humano real PAM50 co-registrado T1+T2 (Spinal Cord Toolbox, De Leener et al. — CC BY-SA 4.0, RAS)',
+      'Anatomía humana real segmentada TotalSegmentator s1749 (Wasserthal et al. — CC BY 4.0, RAS)',
+  },
+  SHOULDER: {
+    id: 'magnetica-real-shoulder-v1',
+    url: './volumes/real_shoulder.bin.gz',
+    name: 'Hombro Humano Real 3D (Húmero, Escápula, Clavícula, Manguito)',
+    sourceLabel:
+      'Anatomía humana real segmentada TotalSegmentator s1749 (Wasserthal et al. — CC BY 4.0, RAS)',
+  },
+  ELBOW: {
+    id: 'magnetica-msk-elbow-v1',
+    name: 'Codo Anatómico 3D (Modelo Volumétrico Segmentado)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Codo (1.0 mm RAS)',
+    generator: generateElbowVolume,
+  },
+  WRIST: {
+    id: 'magnetica-msk-wrist-v1',
+    name: 'Muñeca Anatómica 3D (Modelo Volumétrico Segmentado)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Muñeca (0.85 mm RAS)',
+    generator: generateWristVolume,
+  },
+  HAND: {
+    id: 'magnetica-msk-hand-v1',
+    name: 'Mano Anatómica 3D (Modelo Volumétrico Segmentado)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Mano (1.0 mm RAS)',
+    generator: generateHandVolume,
+  },
+  ABDOMEN: {
+    id: 'magnetica-real-abdomen-v1',
+    url: './volumes/real_abdomen.bin.gz',
+    name: 'Abdomen Completo Real 3D (Hígado, Bazo, Riñones, Vesícula, Aorta)',
+    sourceLabel:
+      'Anatomía abdominal humana real segmentada TotalSegmentator s1749 (Wasserthal et al. — CC BY 4.0, RAS)',
   },
   PROSTATE: {
-    id: 'magnetica-real-pelvis-prostate-v1',
+    id: 'magnetica-real-pelvis-full-v2',
     url: './volumes/real_pelvis_t2.bin.gz',
-    name: 'Pelvis / Próstata Real 3D (RM T2 TSE)',
+    name: 'Pelvis Completa + Próstata Real 3D (Sacro, Caderas, Vejiga, Próstata)',
     sourceLabel:
-      'RM pélvica/prostática humana real anonimizada (TCIA PROSTATEx / MONAI — CC BY 3.0, RAS)',
+      'Pelvis humana completa real TotalSegmentator s1749 con próstata zonal (CC BY 4.0, RAS)',
   },
 };
 
 const volumeCache = new Map<BundledAnatomyKey, VolumeData>();
 
 /**
- * Loads and caches any bundled real anonymized human 3D MRI volume (MBV1 gzipped binary).
+ * Loads and caches any bundled 3D anatomical volume (MBV1 dual-contrast MRI, MBV2 labeled human anatomy,
+ * or procedural high-detail MSK 3D volumes).
  */
 export async function loadBundledAnatomyVolume(key: BundledAnatomyKey): Promise<VolumeData> {
   const cached = volumeCache.get(key);
   if (cached) return cached;
 
   const meta = BUNDLED_VOLUMES[key];
-  const res = await fetch(meta.url);
+  if (meta.generator) {
+    const vol = meta.generator();
+    volumeCache.set(key, vol);
+    return vol;
+  }
+
+  const res = await fetch(meta.url!);
   if (!res.ok) {
     throw new Error(`No se pudo cargar el volumen ${meta.name} (HTTP ${res.status})`);
   }
@@ -76,9 +126,6 @@ export async function loadBundledAnatomyVolume(key: BundledAnatomyKey): Promise<
     view.getUint8(2),
     view.getUint8(3)
   );
-  if (magic !== 'MBV1') {
-    throw new Error('Formato de volumen MBV1 no reconocido.');
-  }
 
   const nx = view.getUint16(4, true);
   const ny = view.getUint16(6, true);
@@ -86,23 +133,47 @@ export async function loadBundledAnatomyVolume(key: BundledAnatomyKey): Promise<
   const dx = view.getFloat32(10, true);
   const dy = view.getFloat32(14, true);
   const dz = view.getFloat32(18, true);
-
   const count = nx * ny * nz;
-  const t1Real = new Uint8Array(buffer, 22, count);
-  const t2Real = new Uint8Array(buffer, 22 + count, count);
 
-  const volume: VolumeData = {
-    id: meta.id,
-    name: meta.name,
-    sourceLabel: meta.sourceLabel,
-    isPhantom: false,
-    isSegmented: true,
-    dims: [nx, ny, nz],
-    spacingMm: [dx, dy, dz],
-    originMm: [-((nx - 1) * dx) / 2, -((ny - 1) * dy) / 2, -((nz - 1) * dz) / 2],
-    t1Real,
-    t2Real,
-  };
+  let volume: VolumeData;
+
+  if (magic === 'MBV1') {
+    const t1Real = new Uint8Array(buffer, 22, count);
+    const t2Real = new Uint8Array(buffer, 22 + count, count);
+    volume = {
+      id: meta.id,
+      name: meta.name,
+      sourceLabel: meta.sourceLabel,
+      isPhantom: false,
+      isSegmented: true,
+      dims: [nx, ny, nz],
+      spacingMm: [dx, dy, dz],
+      originMm: [-((nx - 1) * dx) / 2, -((ny - 1) * dy) / 2, -((nz - 1) * dz) / 2],
+      t1Real,
+      t2Real,
+    };
+  } else if (magic === 'MBV2') {
+    const tissueIds = new Uint8Array(buffer, 22, count);
+    const texU8 = new Uint8Array(buffer, 22 + count, count);
+    const textureMod = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      textureMod[i] = 0.75 + (texU8[i] / 255) * 0.5;
+    }
+    volume = {
+      id: meta.id,
+      name: meta.name,
+      sourceLabel: meta.sourceLabel,
+      isPhantom: false,
+      isSegmented: true,
+      dims: [nx, ny, nz],
+      spacingMm: [dx, dy, dz],
+      originMm: [-((nx - 1) * dx) / 2, -((ny - 1) * dy) / 2, -((nz - 1) * dz) / 2],
+      tissueIds,
+      textureMod,
+    };
+  } else {
+    throw new Error(`Formato de volumen no reconocido: ${magic}`);
+  }
 
   volumeCache.set(key, volume);
   return volume;

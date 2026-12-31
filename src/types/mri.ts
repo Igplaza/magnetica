@@ -7,6 +7,9 @@ export type CoilType =
   | 'dStream Head 32ch'
   | 'dStream Spine 16ch'
   | 'dStream Torso 32ch'
+  | 'dStream Shoulder 8ch'
+  | 'dStream Flex-M / Elbow 8ch'
+  | 'dStream Wrist / Hand 8ch'
   | 'dStream Knee 16ch';
 
 export type AnatomyRegion =
@@ -14,13 +17,15 @@ export type AnatomyRegion =
   | 'Columna Cervical'
   | 'Columna Dorsal'
   | 'Columna Lumbar'
-  | 'Rodilla'
   | 'Hombro'
-  | 'Tobillo'
+  | 'Codo'
   | 'Muñeca'
+  | 'Mano'
   | 'Abdomen'
   | 'Pelvis'
   | 'Próstata'
+  | 'Rodilla'
+  | 'Tobillo'
   | 'Mama'
   | 'Angiorresonancia'
   | 'Cardiorresonancia';
@@ -30,13 +35,21 @@ export type SequenceType =
   | 'T1_SE'
   | 'T2_TSE'
   | 'PD_TSE'
+  | 'PD_FS'
   | 'FLAIR'
   | 'STIR'
   | 'DWI'
   | 'ADC'
   | 'GRE_FFE'
   | 'BSSFP'
-  | 'T1_3D';
+  | 'T1_3D'
+  | 'THRIVE_LAVA'
+  | 'DIXON'
+  | 'TOF_MRA'
+  | 'SWI';
+
+export type DixonOutput = 'WATER' | 'FAT' | 'IN_PHASE' | 'OUT_PHASE';
+export type ContrastPhase = 'PRE' | 'ARTERIAL' | 'PORTAL_VENOUS' | 'DELAYED';
 
 export type FatSuppressionType =
   | 'NONE'
@@ -142,6 +155,8 @@ export interface SequenceParams {
   profileOrder: 'LINEAR' | 'LOW_HIGH' | 'ASYMMETRIC';
   driveEquilibrium: boolean; // Philips DRIVE (boosts CSF on T2 TSE)
   mtc: boolean; // Magnetization Transfer Contrast
+  dixonOutput: DixonOutput; // mDIXON / LAVA-Flex output contrast
+  contrastPhase: ContrastPhase; // Dynamic contrast phase (THRIVE / LAVA)
 
   // Resolution
   matrixFreq: number; // e.g., 256
@@ -314,6 +329,13 @@ export const TissueId = {
   BONE: 6,
   BLOOD: 7,
   MARKER: 8,
+  LIVER: 9,
+  SPLEEN: 10,
+  KIDNEY: 11,
+  MARROW: 12,
+  CARTILAGE: 13,
+  PROSTATE_PZ: 14,
+  PROSTATE_TZ: 15,
 } as const;
 
 export type TissueIdType = (typeof TissueId)[keyof typeof TissueId];

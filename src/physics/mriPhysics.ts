@@ -136,6 +136,90 @@ export const TISSUE_TABLE: Record<number, TissueProperties> = {
     adc: 0.45, // Restricted diffusion (bright on DWI, dark on ADC)
     fatFraction: 0.0,
   },
+  [TissueId.LIVER]: {
+    id: TissueId.LIVER,
+    name: 'Hígado (Parénquima Hepático)',
+    t1_15T: 580,
+    t1_30T: 810,
+    t2: 46,
+    t2Star_15T: 30,
+    t2Star_30T: 22,
+    pd: 0.82,
+    adc: 1.15,
+    fatFraction: 0.06,
+  },
+  [TissueId.SPLEEN]: {
+    id: TissueId.SPLEEN,
+    name: 'Bazo',
+    t1_15T: 1050,
+    t1_30T: 1330,
+    t2: 75,
+    t2Star_15T: 48,
+    t2Star_30T: 34,
+    pd: 0.88,
+    adc: 0.85,
+    fatFraction: 0.0,
+  },
+  [TissueId.KIDNEY]: {
+    id: TissueId.KIDNEY,
+    name: 'Riñón (Parénquima Renal)',
+    t1_15T: 960,
+    t1_30T: 1190,
+    t2: 88,
+    t2Star_15T: 56,
+    t2Star_30T: 40,
+    pd: 0.9,
+    adc: 1.85,
+    fatFraction: 0.0,
+  },
+  [TissueId.MARROW]: {
+    id: TissueId.MARROW,
+    name: 'Médula Ósea (Trabecular)',
+    t1_15T: 310,
+    t1_30T: 400,
+    t2: 72,
+    t2Star_15T: 38,
+    t2Star_30T: 26,
+    pd: 0.86,
+    adc: 0.35,
+    fatFraction: 0.82, // High fat fraction -> bright on T1/T2 TSE, DARK on STIR & PD-FS!
+  },
+  [TissueId.CARTILAGE]: {
+    id: TissueId.CARTILAGE,
+    name: 'Cartílago Articular / Disco Intervertebral',
+    t1_15T: 1020,
+    t1_30T: 1240,
+    t2: 52,
+    t2Star_15T: 35,
+    t2Star_30T: 25,
+    pd: 0.84,
+    adc: 1.35,
+    fatFraction: 0.0,
+  },
+  [TissueId.PROSTATE_PZ]: {
+    id: TissueId.PROSTATE_PZ,
+    name: 'Próstata — Zona Periférica',
+    t1_15T: 1320,
+    t1_30T: 1580,
+    t2: 125,
+    t2Star_15T: 78,
+    t2Star_30T: 55,
+    pd: 0.92,
+    adc: 1.55,
+    fatFraction: 0.0,
+  },
+  [TissueId.PROSTATE_TZ]: {
+    id: TissueId.PROSTATE_TZ,
+    name: 'Próstata — Zona Transicional / Pared Visceral',
+    t1_15T: 1180,
+    t1_30T: 1420,
+    t2: 68,
+    t2Star_15T: 46,
+    t2Star_30T: 34,
+    pd: 0.82,
+    adc: 1.1,
+    fatFraction: 0.04,
+  },
 };
 
 export function getTissueT1(t: TissueProperties, field: FieldStrength): number {
@@ -143,7 +227,6 @@ export function getTissueT1(t: TissueProperties, field: FieldStrength): number {
 }
 
 export function getTissueT2(t: TissueProperties, field: FieldStrength): number {
-  // T2 slightly decreases (~10%) at 3.0 T for brain parenchyma
   return field === 3.0 && t.id !== TissueId.CSF ? t.t2 * 0.9 : t.t2;
 }
 
@@ -165,7 +248,7 @@ export function computeTissueSignal(
   const t = TISSUE_TABLE[tissueId];
   if (!t || t.pd <= 0) return 0;
 
-  const t1 = getTissueT1(t, field);
+  let t1 = getTissueT1(t, field);
   const t2 = getTissueT2(t, field);
   const t2s = getTissueT2Star(t, field);
   const tr = Math.max(2, params.tr);
@@ -173,11 +256,33 @@ export function computeTissueSignal(
   const ti = Math.max(0, params.ti);
   const faRad = (Math.max(1, Math.min(180, params.flipAngle)) * Math.PI) / 180;
 
+  // Dynamic Gadolinium T1-shortening effect for THRIVE / LAVA post-contrast phases
+  if (seqType === 'THRIVE_LAVA' && params.contrastPhase !== 'PRE') {
+    if (params.contrastPhase === 'ARTERIAL') {
+      if (tissueId === TissueId.BLOOD) t1 *= 0.07;
+      else if (tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN) t1 *= 0.35;
+      else if (tissueId === TissueId.LIVER) t1 *= 0.72;
+    } else if (params.contrastPhase === 'PORTAL_VENOUS') {
+      if (tissueId === TissueId.BLOOD) t1 *= 0.16;
+      else if (tissueId === TissueId.LIVER) t1 *= 0.36;
+      else if (tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN || tissueId === TissueId.PROSTATE_PZ) t1 *= 0.32;
+    } else if (params.contrastPhase === 'DELAYED') {
+      if (tissueId === TissueId.BLOOD) t1 *= 0.32;
+      else if (tissueId === TissueId.LIVER || tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN) t1 *= 0.48;
+      else if (tissueId === TissueId.CSF) t1 *= 0.65; // Excretory phase hint
+    }
+  }
+
   // Blood flow void on Spin Echo / TSE sequences
   let flowFactor = 1.0;
   if (
     tissueId === TissueId.BLOOD &&
-    (seqType === 'T1_SE' || seqType === 'T2_TSE' || seqType === 'PD_TSE' || seqType === 'FLAIR' || seqType === 'STIR')
+    (seqType === 'T1_SE' ||
+      seqType === 'T2_TSE' ||
+      seqType === 'PD_TSE' ||
+      seqType === 'PD_FS' ||
+      seqType === 'FLAIR' ||
+      seqType === 'STIR')
   ) {
     flowFactor = 0.12;
   }
@@ -187,34 +292,86 @@ export function computeTissueSignal(
   switch (seqType) {
     case 'SURVEY':
     case 'GRE_FFE':
-    case 'T1_3D': {
-      // Spoiled Gradient Echo (Ernst equation): S = PD * sin(a) * (1 - E1) / (1 - cos(a)*E1) * E2*
+    case 'T1_3D':
+    case 'THRIVE_LAVA': {
+      // Spoiled Gradient Echo (Ernst equation)
       const e1 = Math.exp(-tr / t1);
       const e2s = Math.exp(-te / t2s);
       const denom = 1 - Math.cos(faRad) * e1;
       rawSignal = t.pd * ((Math.sin(faRad) * (1 - e1)) / Math.max(1e-6, denom)) * e2s;
+      // Boost display gain for ultra-short TR 3D GRE (THRIVE / LAVA / T1 3D)
+      if (tr < 20) rawSignal *= 2.8;
+      break;
+    }
+
+    case 'TOF_MRA': {
+      // 3D Time-of-Flight Angiography: saturated background, fresh inflowing blood maximally bright
+      if (tissueId === TissueId.BLOOD) {
+        rawSignal = 0.96 * Math.exp(-te / t2s);
+      } else {
+        const e1 = Math.exp(-tr / t1);
+        const denom = 1 - Math.cos(faRad) * e1;
+        rawSignal = t.pd * ((Math.sin(faRad) * (1 - e1)) / Math.max(1e-6, denom)) * Math.exp(-te / t2s) * 0.42;
+      }
+      break;
+    }
+
+    case 'SWI': {
+      // Susceptibility-Weighted Imaging: strong T2* decay, venous blood/hemorrhage markedly hypointense
+      const e1 = Math.exp(-tr / t1);
+      const e2s = Math.exp(-te / (tissueId === TissueId.BLOOD ? t2s * 0.18 : t2s));
+      const denom = 1 - Math.cos(faRad) * e1;
+      rawSignal = t.pd * ((Math.sin(faRad) * (1 - e1)) / Math.max(1e-6, denom)) * e2s * 2.2;
+      break;
+    }
+
+    case 'DIXON': {
+      // mDIXON / LAVA-Flex: exact separation of Water, Fat, In-Phase, and Out-of-Phase
+      const e1 = Math.exp(-tr / t1);
+      const denom = 1 - Math.cos(faRad) * e1;
+      const baseSig = t.pd * ((Math.sin(faRad) * (1 - e1)) / Math.max(1e-6, denom)) * (tr < 20 ? 2.6 : 1.0);
+      const f = t.fatFraction;
+      const w = 1 - f;
+      if (params.dixonOutput === 'WATER') {
+        rawSignal = baseSig * w * Math.exp(-te / t2s);
+      } else if (params.dixonOutput === 'FAT') {
+        rawSignal = baseSig * f * 1.45;
+      } else if (params.dixonOutput === 'OUT_PHASE') {
+        rawSignal = baseSig * Math.abs(w - f) * Math.exp(-te / t2s);
+      } else {
+        // IN_PHASE
+        rawSignal = baseSig * (w + f) * Math.exp(-te / t2s);
+      }
       break;
     }
 
     case 'BSSFP': {
-      // Balanced SSFP (TrueFISP / bFFE): S ~ PD * sin(a) / (1 + cos(a) + (1 - cos(a))*(T1/T2)) * exp(-TE/T2)
+      // Balanced SSFP (TrueFISP / bFFE): bright fluid AND bright blood
       const denom = 1 + Math.cos(faRad) + (1 - Math.cos(faRad)) * (t1 / Math.max(1, t2));
-      rawSignal = t.pd * (Math.sin(faRad) / Math.max(1e-6, denom)) * Math.exp(-te / t2);
+      rawSignal = t.pd * (Math.sin(faRad) / Math.max(1e-6, denom)) * Math.exp(-te / t2) * 1.35;
       break;
     }
 
-    case 'FLAIR':
-    case 'STIR': {
-      // Inversion Recovery Spin Echo:
-      // S = PD * |1 - 2*exp(-TI/T1) + exp(-TR/T1)| * exp(-TE/T2)
+    case 'FLAIR': {
       const inv = Math.abs(1 - 2 * Math.exp(-ti / t1) + Math.exp(-tr / t1));
       rawSignal = t.pd * inv * Math.exp(-te / t2);
       break;
     }
 
+    case 'STIR': {
+      // Short-Tau Inversion Recovery: strong T1 nulling of fat & fatty marrow, additive T1+T2 fluid contrast
+      const inv = Math.abs(1 - 2 * Math.exp(-ti / t1) + Math.exp(-tr / t1));
+      rawSignal = t.pd * inv * Math.exp(-te / t2);
+      // Account for residual non-fat-nulling precision: near TI_null of fat (~0.693*T1_fat), fat & marrow drop sharply
+      const nullTiFat = 0.693 * getTissueT1(TISSUE_TABLE[TissueId.FAT], field);
+      const tiMatch = Math.exp(-(((ti - nullTiFat) / 55) ** 2));
+      if (t.fatFraction > 0.4) {
+        rawSignal *= 1 - t.fatFraction * 0.92 * tiMatch;
+      }
+      break;
+    }
+
     case 'DWI': {
-      // Spin-Echo EPI Diffusion Weighted: S(b) = S_T2 * exp(-b * ADC)
-      // Note: ADC in 10^-3 mm^2/s, b in s/mm^2 => b * ADC * 1e-3
       const bVal = bValueOverride ?? params.bValues[params.bValues.length - 1] ?? 1000;
       const e1 = Math.exp(-tr / t1);
       const e2 = Math.exp(-te / t2);
@@ -223,18 +380,16 @@ export function computeTissueSignal(
     }
 
     case 'ADC': {
-      // Direct quantitative ADC map scaled for display (0..3.0 x 10^-3 mm^2/s -> 0..900)
       return t.adc * 280;
     }
 
     case 'T1_SE':
     case 'T2_TSE':
     case 'PD_TSE':
+    case 'PD_FS':
     default: {
-      // Spin Echo / Turbo Spin Echo: S = PD * (1 - exp(-TR/T1)) * exp(-TE/T2)
-      // Refocusing flip angle < 180 slightly reduces signal & SAR in TSE
       const refocFactor =
-        seqType === 'T2_TSE' || seqType === 'PD_TSE'
+        seqType === 'T2_TSE' || seqType === 'PD_TSE' || seqType === 'PD_FS'
           ? 0.65 + 0.35 * Math.sin(((params.refocusingAngle / 2) * Math.PI) / 180)
           : 1.0;
       rawSignal = t.pd * (1 - Math.exp(-tr / t1)) * Math.exp(-te / t2) * refocFactor;
@@ -247,7 +402,7 @@ export function computeTissueSignal(
     rawSignal = Math.min(1.0, rawSignal * 1.28);
   }
 
-  // Magnetization Transfer Contrast (MTC): attenuates macromolecular parenchyma (WM/GM/Muscle)
+  // Magnetization Transfer Contrast (MTC)
   if (
     params.mtc &&
     (tissueId === TissueId.WM || tissueId === TissueId.GM || tissueId === TissueId.MUSCLE)
@@ -255,25 +410,32 @@ export function computeTissueSignal(
     rawSignal *= tissueId === TissueId.WM ? 0.78 : 0.85;
   }
 
-  // Fat suppression (SPIR, SPAIR, Water Excitation, Dixon Water-only)
-  if (t.fatFraction > 0.2 && params.fatSuppression !== 'NONE' && seqType !== 'STIR') {
+  // Fat suppression (SPIR, SPAIR, Water Excitation, Dixon Water, THRIVE/LAVA, PD_FS)
+  const effectiveFatSat =
+    seqType === 'THRIVE_LAVA' || seqType === 'PD_FS'
+      ? params.fatSuppression === 'NONE'
+        ? 'SPAIR'
+        : params.fatSuppression
+      : params.fatSuppression;
+
+  if (t.fatFraction > 0.2 && effectiveFatSat !== 'NONE' && seqType !== 'STIR' && seqType !== 'DIXON') {
     const failure = params.artifacts.enabled ? params.artifacts.fatSatFailure / 100 : 0;
-    let suppressionEff = 0.85;
-    if (params.fatSuppression === 'SPAIR') suppressionEff = 0.92;
-    else if (params.fatSuppression === 'DIXON') suppressionEff = 0.95;
-    else if (params.fatSuppression === 'WATER_EXCITATION') suppressionEff = 0.88;
-    else if (params.fatSuppression === 'SPIR') suppressionEff = 0.82;
+    let suppressionEff = 0.88;
+    if (effectiveFatSat === 'SPAIR') suppressionEff = 0.94;
+    else if (effectiveFatSat === 'DIXON') suppressionEff = 0.96;
+    else if (effectiveFatSat === 'WATER_EXCITATION') suppressionEff = 0.90;
+    else if (effectiveFatSat === 'SPIR') suppressionEff = 0.85;
 
     const effectiveSuppress = suppressionEff * (1 - failure * 0.85);
     rawSignal *= 1 - t.fatFraction * effectiveSuppress;
   }
 
-  // Scale to clinical-like display dynamic range [0..950]
-  return Math.max(0, rawSignal * flowFactor * 950);
+  // Scale to clinical display range [0..960]
+  return Math.max(0, Math.min(960, rawSignal * flowFactor * 950));
 }
 
 /**
- * Builds a fast 16-entry LUT of signal intensity indexed by TissueId.
+ * Builds a fast 16-entry LUT of signal intensity indexed by TissueId (0..15).
  */
 export function buildTissueSignalLUT(
   seqType: SequenceType,
@@ -282,7 +444,7 @@ export function buildTissueSignalLUT(
   bValueOverride?: number
 ): Float32Array {
   const lut = new Float32Array(16);
-  for (let id = 0; id <= 8; id++) {
+  for (let id = 0; id <= 15; id++) {
     lut[id] = computeTissueSignal(id, seqType, params, field, bValueOverride);
   }
   return lut;
@@ -314,7 +476,11 @@ export function computeDynamicMetrics(
   const nsa = Math.max(1, params.nsa);
   const bw = Math.max(50, params.bandwidthHzPx);
   const etl =
-    seqType === 'T2_TSE' || seqType === 'PD_TSE' || seqType === 'FLAIR' || seqType === 'STIR'
+    seqType === 'T2_TSE' ||
+    seqType === 'PD_TSE' ||
+    seqType === 'PD_FS' ||
+    seqType === 'FLAIR' ||
+    seqType === 'STIR'
       ? Math.max(1, params.turboFactor)
       : seqType === 'DWI' || seqType === 'ADC'
         ? Math.max(1, params.epiFactor)
@@ -333,28 +499,43 @@ export function computeDynamicMetrics(
   // Minimum TE and TR constraints (PNS mode affects gradient slew ceiling)
   const pnsSpeedFactor = params.pnsMode === 'HIGH' ? 0.85 : params.pnsMode === 'MODERATE' ? 0.93 : 1.0;
   const readoutDurationMs = (1000 / bw) * 0.5 * pnsSpeedFactor;
-  const minTeMs =
-    seqType === 'GRE_FFE' || seqType === 'T1_3D' || seqType === 'BSSFP' || seqType === 'SURVEY'
-      ? Math.max(1.5, Math.round((1.4 + readoutDurationMs) * 10) / 10)
-      : seqType === 'DWI' || seqType === 'ADC'
-        ? Math.max(50, Math.round((42 + params.epiFactor * 0.55) * pnsSpeedFactor))
-        : Math.max(5.5, Math.round(params.echoSpacing * (seqType === 'T1_SE' ? 1.0 : 1.4) * pnsSpeedFactor));
+  const isFastGre =
+    seqType === 'GRE_FFE' ||
+    seqType === 'T1_3D' ||
+    seqType === 'THRIVE_LAVA' ||
+    seqType === 'DIXON' ||
+    seqType === 'TOF_MRA' ||
+    seqType === 'SWI' ||
+    seqType === 'BSSFP' ||
+    seqType === 'SURVEY';
+  const minTeMs = isFastGre
+    ? Math.max(1.2, Math.round((1.1 + readoutDurationMs * 0.7) * 10) / 10)
+    : seqType === 'DWI' || seqType === 'ADC'
+      ? Math.max(50, Math.round((42 + params.epiFactor * 0.55) * pnsSpeedFactor))
+      : Math.max(5.5, Math.round(params.echoSpacing * (seqType === 'T1_SE' ? 1.0 : 1.4) * pnsSpeedFactor));
 
   const perSliceTimeMs =
     seqType === 'FLAIR' || seqType === 'STIR'
       ? params.ti + params.te + etl * params.echoSpacing + 25
       : seqType === 'DWI' || seqType === 'ADC'
         ? params.te + 45
-        : seqType === 'GRE_FFE' || seqType === 'T1_3D' || seqType === 'BSSFP' || seqType === 'SURVEY'
-          ? params.te + 3.5
+        : isFastGre
+          ? params.te + 2.2
           : params.te + etl * params.echoSpacing + 18;
 
-  const minTrMs =
-    params.mode === '3D' || seqType === 'T1_3D' || seqType === 'BSSFP'
-      ? Math.round(perSliceTimeMs)
-      : seqType === 'GRE_FFE' || seqType === 'SURVEY'
-        ? Math.round(perSliceTimeMs * Math.min(stack.numSlices, 3))
-        : Math.round(Math.min(12000, perSliceTimeMs * Math.max(1, Math.ceil(stack.numSlices / 2.2))));
+  const is3DSeq =
+    params.mode === '3D' ||
+    seqType === 'T1_3D' ||
+    seqType === 'THRIVE_LAVA' ||
+    seqType === 'TOF_MRA' ||
+    seqType === 'SWI' ||
+    seqType === 'BSSFP';
+
+  const minTrMs = is3DSeq
+    ? Math.round(perSliceTimeMs * 10) / 10
+    : isFastGre
+      ? Math.round(perSliceTimeMs * Math.min(stack.numSlices, 3))
+      : Math.round(Math.min(12000, perSliceTimeMs * Math.max(1, Math.ceil(stack.numSlices / 2.2))));
 
   // Acquisition time (seconds)
   const oversamplingMult =
@@ -366,7 +547,7 @@ export function computeDynamicMetrics(
   let scanTimeSec = 0;
   if (seqType === 'SURVEY') {
     scanTimeSec = Math.max(8, (params.tr / 1000) * (effectivePeSteps / 2) * 3 * nsa);
-  } else if (params.mode === '3D' || seqType === 'T1_3D') {
+  } else if (is3DSeq) {
     scanTimeSec = (params.tr / 1000) * effectivePeSteps * stack.numSlices * nsa * totalStacks;
   } else if (seqType === 'DWI' || seqType === 'ADC') {
     const numB = Math.max(1, params.bValues.length);

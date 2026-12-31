@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, RotateCcw } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
 import type {
+  AcquiredSeries,
   PatientPosition,
   StackGeometry,
   Vec3,
@@ -14,7 +15,9 @@ import {
   reconstructSliceFromVolume,
   unprojectViewportDelta,
   vecAdd,
+  vecDot,
   vecScale,
+  vecSub,
 } from '../geometry/mprEngine';
 
 interface MprViewportProps {
@@ -28,6 +31,8 @@ interface MprViewportProps {
   stack: StackGeometry | null;
   onStackChange: (updater: (prev: StackGeometry) => StackGeometry) => void;
   surveyAcquired: boolean;
+  referenceSeries?: AcquiredSeries | null;
+  onClearReference?: () => void;
   isMaximized: boolean;
   onToggleMaximize: () => void;
   isActive: boolean;
@@ -44,7 +49,6 @@ type DragMode =
   | 'CROSSHAIR'
   | 'WL';
 
-const VIEW_FOV_MM = 250;
 const SLICE_RENDER_DIM = 240;
 
 export const MprViewport: React.FC<MprViewportProps> = ({
@@ -58,6 +62,8 @@ export const MprViewport: React.FC<MprViewportProps> = ({
   stack,
   onStackChange,
   surveyAcquired,
+  referenceSeries,
+  onClearReference,
   isMaximized,
   onToggleMaximize,
   isActive,
@@ -99,22 +105,80 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const vpBasis = getViewportBasis(plane);
-  const effectiveFov = VIEW_FOV_MM / zoom;
+  // Auto-sync W/L when switching into or out of an acquired planning reference series
+  useEffect(() => {
+    if (referenceSeries) {
+      setWl({
+        width: referenceSeries.defaultWindowWidth,
+        level: referenceSeries.defaultWindowLevel,
+      });
+      setZoom(1.0);
+    } else {
+      setWl({ width: 720, level: 340 });
+      setZoom(1.0);
+    }
+  }, [referenceSeries?.id]);
 
-  // Center of the MPR plane slice: tracks crosshair along plane normal
-  const viewCenterMm: Vec3 =
-    plane === 'AXIAL'
+  const vpBasis = getViewportBasis(plane);
+
+  // Compute physical extent of the active volume so small joints fill the frame and Abdomen/Pelvis never clip
+  const volExtentMm = useMemo(
+    () =>
+      Math.max(
+        volume.dims[0] * volume.spacingMm[0],
+        volume.dims[1] * volume.spacingMm[1],
+        volume.dims[2] * volume.spacingMm[2]
+      ),
+    [volume]
+  );
+  const surveyViewFovMm = Math.max(130, Math.min(410, Math.ceil(volExtentMm * 1.1)));
+
+  // Active acquired reference slice (closest to crosshair along plane normal)
+  const hasRefSeries = Boolean(referenceSeries && referenceSeries.slices.length > 0);
+  const refStack = hasRefSeries
+    ? referenceSeries!.paramsSnapshot.stacks[referenceSeries!.paramsSnapshot.activeStackIndex] ??
+      referenceSeries!.paramsSnapshot.stacks[0]
+    : null;
+
+  const refSliceIdx = useMemo(() => {
+    if (!hasRefSeries || !referenceSeries) return 0;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < referenceSeries.slices.length; i++) {
+      const d = Math.abs(vecDot(vecSub(referenceSeries.slices[i].centerMm, crosshairMm), vpBasis.normal));
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }, [hasRefSeries, referenceSeries, crosshairMm.x, crosshairMm.y, crosshairMm.z, vpBasis.normal]);
+
+  const activeRefSlice = hasRefSeries && referenceSeries ? referenceSeries.slices[refSliceIdx] : null;
+  const baseFovMm =
+    activeRefSlice && refStack ? Math.max(refStack.fovRead, refStack.fovPhase) : surveyViewFovMm;
+  const effectiveFov = baseFovMm / zoom;
+
+  // Center of the MPR plane slice: tracks acquired reference slice center or crosshair along plane normal
+  const viewCenterMm: Vec3 = activeRefSlice
+    ? activeRefSlice.centerMm
+    : plane === 'AXIAL'
       ? { x: 0, y: 0, z: crosshairMm.z }
       : plane === 'SAGITTAL'
         ? { x: crosshairMm.x, y: 0, z: 0 }
         : { x: 0, y: crosshairMm.y, z: 0 };
 
-  // Compute raw slice pixels when volume, crosshair position, LUT, or patient position changes
+  const canInteract = surveyAcquired || hasRefSeries;
+
+  // Compute raw slice pixels when volume, crosshair position, LUT, or patient position changes (Survey mode)
   const sliceDataRef = useRef<Float32Array | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    if (hasRefSeries) {
+      sliceDataRef.current = null;
+      return;
+    }
     if (!surveyAcquired) {
       sliceDataRef.current = null;
       return;
@@ -125,8 +189,8 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       vpBasis.right,
       vpBasis.down,
       vpBasis.normal,
-      VIEW_FOV_MM,
-      VIEW_FOV_MM,
+      surveyViewFovMm,
+      surveyViewFovMm,
       2.0,
       SLICE_RENDER_DIM,
       SLICE_RENDER_DIM,
@@ -136,6 +200,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     );
     sliceDataRef.current = raw;
   }, [
+    hasRefSeries,
     volume,
     lut,
     patientPosition,
@@ -145,9 +210,10 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     viewCenterMm.z,
     plane,
     surveyAcquired,
+    surveyViewFovMm,
   ]);
 
-  // Draw anatomy + crosshair + interactive 3D Stack projection
+  // Draw anatomy (either acquired reference series slice or 3D Survey) + crosshair + interactive 3D Stack projection
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -159,7 +225,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     ctx.fillStyle = '#040609';
     ctx.fillRect(0, 0, canvasSize.w, canvasSize.h);
 
-    if (!surveyAcquired || !sliceDataRef.current) {
+    if (!canInteract || (!activeRefSlice && !sliceDataRef.current)) {
       ctx.fillStyle = '#475569';
       ctx.font = '600 12px Inter, sans-serif';
       ctx.textAlign = 'center';
@@ -167,17 +233,22 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       return;
     }
 
+    const imgW = activeRefSlice ? activeRefSlice.width : SLICE_RENDER_DIM;
+    const imgH = activeRefSlice ? activeRefSlice.height : SLICE_RENDER_DIM;
+    const raw = activeRefSlice ? activeRefSlice.data : sliceDataRef.current!;
+
     // Render grayscale image to offscreen canvas
     if (!offscreenRef.current) {
       offscreenRef.current = document.createElement('canvas');
-      offscreenRef.current.width = SLICE_RENDER_DIM;
-      offscreenRef.current.height = SLICE_RENDER_DIM;
     }
     const off = offscreenRef.current;
+    if (off.width !== imgW || off.height !== imgH) {
+      off.width = imgW;
+      off.height = imgH;
+    }
     const offCtx = off.getContext('2d');
     if (offCtx) {
-      const imgData = offCtx.createImageData(SLICE_RENDER_DIM, SLICE_RENDER_DIM);
-      const raw = sliceDataRef.current;
+      const imgData = offCtx.createImageData(imgW, imgH);
       const minW = wl.level - wl.width / 2;
       const invW = 255 / Math.max(1, wl.width);
       for (let i = 0; i < raw.length; i++) {
@@ -190,11 +261,13 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       }
       offCtx.putImageData(imgData, 0, 0);
 
-      const drawSize = Math.min(canvasSize.w, canvasSize.h) * zoom;
-      const dx = (canvasSize.w - drawSize) / 2;
-      const dy = (canvasSize.h - drawSize) / 2;
+      const pxPerMm = Math.min(canvasSize.w, canvasSize.h) / effectiveFov;
+      const drawW = (activeRefSlice && refStack ? refStack.fovRead : surveyViewFovMm) * pxPerMm;
+      const drawH = (activeRefSlice && refStack ? refStack.fovPhase : surveyViewFovMm) * pxPerMm;
+      const dx = (canvasSize.w - drawW) / 2;
+      const dy = (canvasSize.h - drawH) / 2;
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(off, dx, dy, drawSize, drawSize);
+      ctx.drawImage(off, dx, dy, drawW, drawH);
     }
 
     // Draw synchronized 3D Crosshair
@@ -359,6 +432,10 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     crosshairMm,
     stack,
     plane,
+    canInteract,
+    activeRefSlice,
+    refStack,
+    surveyViewFovMm,
     surveyAcquired,
     volume,
     lut,
@@ -377,7 +454,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     onActivate();
-    if (!surveyAcquired) return;
+    if (!canInteract) return;
     const { x, y } = getLocalCoords(e);
 
     // Right click -> Window/Level
@@ -544,14 +621,14 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       const mmPerPx = effectiveFov / Math.min(canvasSize.w, canvasSize.h);
       const distMm = Math.hypot(x - centerPx.x, y - centerPx.y) * mmPerPx;
       if (drag.mode === 'RESIZE_U') {
-        const nextFov = Math.max(80, Math.min(350, Math.round(distMm * 2)));
+        const nextFov = Math.max(80, Math.min(420, Math.round(distMm * 2)));
         onStackChange((prev) => ({ ...prev, fovRead: nextFov }));
       } else if (drag.mode === 'RESIZE_V') {
-        const nextFov = Math.max(80, Math.min(350, Math.round(distMm * 2)));
+        const nextFov = Math.max(80, Math.min(420, Math.round(distMm * 2)));
         onStackChange((prev) => ({ ...prev, fovPhase: nextFov }));
       } else {
         // Adjust numSlices to match dragged coverage
-        const targetCov = Math.max(10, Math.min(220, distMm * 2));
+        const targetCov = Math.max(10, Math.min(260, distMm * 2));
         const step = Math.max(1, s0.sliceThickness + s0.gap);
         const nextSlices = Math.max(1, Math.min(64, Math.round(targetCov / step)));
         onStackChange((prev) => ({ ...prev, numSlices: nextSlices }));
@@ -564,22 +641,44 @@ export const MprViewport: React.FC<MprViewportProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (!surveyAcquired) return;
+    if (!canInteract) return;
     if (e.ctrlKey) {
       setZoom((z) => Math.max(0.7, Math.min(2.5, z - e.deltaY * 0.001)));
       return;
     }
+    if (hasRefSeries && referenceSeries && referenceSeries.slices.length > 1) {
+      const dir = e.deltaY > 0 ? 1 : -1;
+      const nextIdx = Math.max(0, Math.min(referenceSeries.slices.length - 1, refSliceIdx + dir));
+      const targetCenter = referenceSeries.slices[nextIdx].centerMm;
+      onCrosshairChange({
+        x: plane === 'SAGITTAL' ? Math.round(targetCenter.x * 10) / 10 : crosshairMm.x,
+        y: plane === 'CORONAL' ? Math.round(targetCenter.y * 10) / 10 : crosshairMm.y,
+        z: plane === 'AXIAL' ? Math.round(targetCenter.z * 10) / 10 : crosshairMm.z,
+      });
+      return;
+    }
     const stepMm = e.deltaY > 0 ? -3.0 : 3.0;
+    const halfExt = Math.max(95, Math.ceil(volExtentMm * 0.55));
     const next = vecAdd(crosshairMm, vecScale(vpBasis.normal, stepMm));
     onCrosshairChange({
-      x: Math.max(-90, Math.min(90, Math.round(next.x * 10) / 10)),
-      y: Math.max(-105, Math.min(105, Math.round(next.y * 10) / 10)),
-      z: Math.max(-90, Math.min(90, Math.round(next.z * 10) / 10)),
+      x: Math.max(-halfExt, Math.min(halfExt, Math.round(next.x * 10) / 10)),
+      y: Math.max(-halfExt, Math.min(halfExt, Math.round(next.y * 10) / 10)),
+      z: Math.max(-halfExt, Math.min(halfExt, Math.round(next.z * 10) / 10)),
     });
   };
 
   const planePosMm =
-    plane === 'AXIAL' ? crosshairMm.z : plane === 'SAGITTAL' ? crosshairMm.x : crosshairMm.y;
+    plane === 'AXIAL'
+      ? activeRefSlice
+        ? activeRefSlice.centerMm.z
+        : crosshairMm.z
+      : plane === 'SAGITTAL'
+        ? activeRefSlice
+          ? activeRefSlice.centerMm.x
+          : crosshairMm.x
+        : activeRefSlice
+          ? activeRefSlice.centerMm.y
+          : crosshairMm.y;
 
   return (
     <div
@@ -588,12 +687,58 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       data-testid={`mpr-viewport-${plane.toLowerCase()}`}
     >
       <div className="viewport-toolbar">
-        <div className="viewport-title">
+        <div className="viewport-title" style={{ minWidth: 0, flex: 1 }}>
           <span className="plane-badge">{plane}</span>
-          <span className="mono" style={{ color: '#94a3b8', fontSize: '10.5px' }}>
-            Pos: {planePosMm >= 0 ? '+' : ''}
-            {planePosMm.toFixed(1)} mm
-          </span>
+          {hasRefSeries && referenceSeries ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                background: 'rgba(16, 185, 129, 0.16)',
+                border: '1px solid rgba(52, 211, 153, 0.45)',
+                color: '#34d399',
+                borderRadius: 4,
+                padding: '1px 5px',
+                fontSize: 10,
+                fontWeight: 600,
+                maxWidth: 210,
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+              }}
+              title={`Planificando sobre serie adquirida: ${referenceSeries.sequenceName} (corte ${refSliceIdx + 1}/${referenceSeries.slices.length})`}
+              data-testid={`ref-badge-${plane.toLowerCase()}`}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                REF: {referenceSeries.sequenceName} ({refSliceIdx + 1}/{referenceSeries.slices.length})
+              </span>
+              {onClearReference && (
+                <button
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#34d399',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'inline-flex',
+                  }}
+                  title="Volver al Survey 3D"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClearReference();
+                  }}
+                  data-testid={`clear-ref-${plane.toLowerCase()}`}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className="mono" style={{ color: '#94a3b8', fontSize: '10.5px' }}>
+              Pos: {planePosMm >= 0 ? '+' : ''}
+              {planePosMm.toFixed(1)} mm
+            </span>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
@@ -601,7 +746,14 @@ export const MprViewport: React.FC<MprViewportProps> = ({
             title="Restablecer W/L y Zoom"
             onClick={(e) => {
               e.stopPropagation();
-              setWl({ width: 720, level: 340 });
+              if (referenceSeries) {
+                setWl({
+                  width: referenceSeries.defaultWindowWidth,
+                  level: referenceSeries.defaultWindowLevel,
+                });
+              } else {
+                setWl({ width: 720, level: 340 });
+              }
               setZoom(1.0);
             }}
           >
@@ -629,7 +781,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
           onMouseLeave={handleMouseUp}
           onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ cursor: surveyAcquired ? 'crosshair' : 'default' }}
+          style={{ cursor: canInteract ? 'crosshair' : 'default' }}
         />
 
         {/* Radiological Orientation Markers */}
@@ -639,7 +791,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         <span className="vp-orient right">{vpBasis.labels.right}</span>
 
         {/* Technical Overlay */}
-        {stack && surveyAcquired && (
+        {stack && canInteract && (
           <>
             <div className="vp-overlay-tl">
               <div>
@@ -661,7 +813,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
               <div>
                 W:{wl.width} L:{wl.level}
               </div>
-              <div>Arrastre centro/amarillo: mover/rotar</div>
+              <div>{hasRefSeries ? 'Rueda: corte ref.' : 'Mover / Rotar'}</div>
             </div>
           </>
         )}

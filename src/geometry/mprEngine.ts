@@ -232,7 +232,7 @@ export function sampleVolumeTrilinear(
   const i011 = i001 + strideY;
   const i111 = i011 + 1;
 
-  // Fast continuous physical tissue synthesis for real co-registered T1w + T2w human brain volumes
+  // Fast continuous physical tissue synthesis for real co-registered T1w + T2w human MRI volumes (Brain & Full Cervical)
   if (volume.t1Real && volume.t2Real) {
     const r1 = volume.t1Real;
     const r2 = volume.t2Real;
@@ -251,16 +251,20 @@ export function sampleVolumeTrilinear(
 
     if (n1 < 0.045 && n2 < 0.045) return 0;
 
-    // Soft Gaussian tissue membership from real co-registered (T1w, T2w) voxel intensities
-    const wCsf = Math.exp(-(((n1 - 0.16) / 0.17) ** 2) - (((n2 - 0.84) / 0.28) ** 2));
-    const wFat = Math.exp(-(((n1 - 0.88) / 0.20) ** 2) - (((n2 - 0.60) / 0.25) ** 2));
-    const wWm = Math.exp(-(((n1 - 0.66) / 0.20) ** 2) - (((n2 - 0.28) / 0.18) ** 2));
-    const wGm = Math.exp(-(((n1 - 0.44) / 0.18) ** 2) - (((n2 - 0.47) / 0.20) ** 2));
-    const wMus = Math.exp(-(((n1 - 0.30) / 0.18) ** 2) - (((n2 - 0.16) / 0.15) ** 2));
-    const wBone = Math.exp(-(((n1 - 0.08) / 0.10) ** 2) - (((n2 - 0.08) / 0.10) ** 2));
+    // Sharp tissue membership from co-registered (T1w, T2w) intensities:
+    // - Fat (scalp, retro-orbital, posterior neck fat, marrow): VERY bright T1 (n1 > 0.65) + moderate-bright T2 (n2 > 0.35)
+    // - CSF (ventricles, spinal subarachnoid): dark T1 (n1 < 0.32) + bright T2 (n2 > 0.55)
+    const wFat = Math.exp(-(((n1 - 0.84) / 0.16) ** 2) - (((n2 - 0.58) / 0.22) ** 2)) * (n1 > 0.58 ? 2.4 : 0.2);
+    const wCsf = Math.exp(-(((n1 - 0.16) / 0.14) ** 2) - (((n2 - 0.82) / 0.24) ** 2)) * (n2 > n1 + 0.14 ? 2.0 : 0.25);
+    const wWm = Math.exp(-(((n1 - 0.58) / 0.14) ** 2) - (((n2 - 0.25) / 0.13) ** 2));
+    const wGm = Math.exp(-(((n1 - 0.40) / 0.14) ** 2) - (((n2 - 0.44) / 0.15) ** 2));
+    const wMus = Math.exp(-(((n1 - 0.26) / 0.14) ** 2) - (((n2 - 0.16) / 0.12) ** 2));
+    const wBone = Math.exp(-(((n1 - 0.07) / 0.08) ** 2) - (((n2 - 0.07) / 0.08) ** 2));
 
     const sumW = wCsf + wFat + wWm + wGm + wMus + wBone + 1e-6;
-    const physSig =
+    const fatProb = wFat / sumW;
+
+    let physSig =
       (wCsf * tissueSignalLUT[TissueId.CSF] +
         wFat * tissueSignalLUT[TissueId.FAT] +
         wWm * tissueSignalLUT[TissueId.WM] +
@@ -269,9 +273,15 @@ export function sampleVolumeTrilinear(
         wBone * tissueSignalLUT[TissueId.BONE]) /
       sumW;
 
-    // Preserve razor-sharp real anatomical micro-texture & partial-volume edges
-    const edgeFade = Math.min(1, Math.max(n1, n2) / 0.14);
-    const detailMod = 0.72 + 0.46 * Math.max(n1, n2);
+    // When Fat is strongly suppressed (STIR / SPAIR / SPIR / THRIVE / PD-FS / Dixon-Water),
+    // cleanly suppress fat-dominant voxels so STIR looks unmistakably distinct from T2 TSE!
+    if (tissueSignalLUT[TissueId.FAT] < 90 && fatProb > 0.32) {
+      const suppressMix = Math.min(1, (fatProb - 0.32) / 0.38);
+      physSig = physSig * (1 - suppressMix) + tissueSignalLUT[TissueId.FAT] * suppressMix;
+    }
+
+    const edgeFade = Math.min(1, Math.max(n1, n2) / 0.13);
+    const detailMod = 0.76 + 0.42 * Math.max(n1, n2);
     return physSig * edgeFade * detailMod;
   }
 
