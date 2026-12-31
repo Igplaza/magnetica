@@ -1,0 +1,743 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AcquiredSeries,
+  AcquiredSlice,
+  AppViewMode,
+  FieldStrength,
+  PatientRecord,
+  ProtocolTemplate,
+  ScanSpeed,
+  ScannerConfig,
+  SequenceItem,
+  SequenceParams,
+  SequenceType,
+  StackGeometry,
+  Vec3,
+  VolumeData,
+} from './types/mri';
+import { generateBrainPhantom, generateQAPhantom } from './anatomy/brainPhantom';
+import { buildTissueSignalLUT, computeDynamicMetrics } from './physics/mriPhysics';
+import { acquireSingleSlice, computeAdcSliceFromDwi } from './reconstruction/kspaceEngine';
+import {
+  createBrainProtocol,
+  createDefaultSequenceParams,
+  createScannerConfig,
+  DEFAULT_PATIENT,
+  instantiateProtocolSequences,
+  PENDING_ANATOMY_PROTOCOLS,
+} from './protocols/defaultProtocols';
+import {
+  loadAcquiredSeriesListFromDb,
+  loadPatientFromDb,
+  saveAcquiredSeriesListToDb,
+  savePatientToDb,
+} from './storage/db';
+import { TopBar } from './components/TopBar';
+import { ProtocolSidebar } from './components/ProtocolSidebar';
+import { MprViewport } from './components/MprViewport';
+import { AcquiredViewer } from './components/AcquiredViewer';
+import { ParameterPanel } from './components/ParameterPanel';
+import { ScanControlBar } from './components/ScanControlBar';
+import { KSpaceLab } from './components/KSpaceLab';
+import { TeachingPanel } from './components/TeachingPanel';
+import { PatientEquipmentView } from './components/PatientEquipmentView';
+
+export function App() {
+  // Lazy-init 3D brain phantom once
+  const brainVolume = useMemo(() => generateBrainPhantom(), []);
+  const qaVolume = useMemo(() => generateQAPhantom(), []);
+  const [activeVolume, setActiveVolume] = useState<VolumeData>(brainVolume);
+
+  const [viewMode, setViewMode] = useState<AppViewMode>('CONSOLE');
+  const [patient, setPatient] = useState<PatientRecord>(DEFAULT_PATIENT);
+  const [scanner, setScanner] = useState<ScannerConfig>(() => createScannerConfig(1.5));
+
+  const [protocols, setProtocols] = useState<ProtocolTemplate[]>(() => [
+    createBrainProtocol(1.5),
+    createBrainProtocol(3.0),
+    ...PENDING_ANATOMY_PROTOCOLS,
+  ]);
+  const [activeProtocolId, setActiveProtocolId] = useState<string>('proto-brain-1.5');
+  const [sequences, setSequences] = useState<SequenceItem[]>(() =>
+    instantiateProtocolSequences(createBrainProtocol(1.5))
+  );
+  const [selectedSeqId, setSelectedSeqId] = useState<string | null>(() => null);
+
+  // Initialize selectedSeqId to first sequence
+  useEffect(() => {
+    if (!selectedSeqId && sequences.length > 0) {
+      setSelectedSeqId(sequences[0].id);
+    }
+  }, [selectedSeqId, sequences]);
+
+  // Acquired series list (each stores an immutable snapshot of params + slices)
+  const [acquiredSeries, setAcquiredSeries] = useState<AcquiredSeries[]>([]);
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string | null>(null);
+  const [surveyAcquired, setSurveyAcquired] = useState<boolean>(false);
+
+  // Synchronized 3D crosshair & viewport UI state
+  const [crosshairMm, setCrosshairMm] = useState<Vec3>({ x: 0, y: 0, z: 10 });
+  const [maximizedPane, setMaximizedPane] = useState<'NONE' | 'AXIAL' | 'SAGITTAL' | 'CORONAL' | 'ACQUIRED'>('NONE');
+  const [activePane, setActivePane] = useState<'AXIAL' | 'SAGITTAL' | 'CORONAL' | 'ACQUIRED'>('AXIAL');
+
+  // Acquisition simulation state
+  const [scanSpeed, setScanSpeed] = useState<ScanSpeed>(10);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [phaseLabel, setPhaseLabel] = useState('Listo para adquirir');
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [remainingSec, setRemainingSec] = useState(0);
+
+  const scanCancelRef = useRef(false);
+  const scanPausedRef = useRef(false);
+  useEffect(() => {
+    scanPausedRef.current = isPaused;
+  }, [isPaused]);
+
+  // Hydrate patient & acquired series from IndexedDB on first mount
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const savedPatient = await loadPatientFromDb();
+      if (mounted && savedPatient) setPatient(savedPatient);
+      const savedSeries = await loadAcquiredSeriesListFromDb();
+      if (mounted && savedSeries && savedSeries.length > 0) {
+        setAcquiredSeries(savedSeries);
+        setSelectedSeriesId(savedSeries[savedSeries.length - 1].id);
+        if (savedSeries.some((s) => s.sequenceType === 'SURVEY')) {
+          setSurveyAcquired(true);
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Persist patient changes
+  useEffect(() => {
+    savePatientToDb(patient);
+  }, [patient]);
+
+  // Persist acquired series changes
+  useEffect(() => {
+    if (acquiredSeries.length > 0) {
+      saveAcquiredSeriesListToDb(acquiredSeries);
+    }
+  }, [acquiredSeries]);
+
+  const selectedSeq = sequences.find((s) => s.id === selectedSeqId) ?? sequences[0] ?? null;
+
+  const activeMetrics = useMemo(
+    () => (selectedSeq ? computeDynamicMetrics(selectedSeq.type, selectedSeq.params, scanner) : null),
+    [selectedSeq, scanner]
+  );
+
+  // Reference LUT for MPR planning background (crisp T1/Survey anatomical contrast)
+  const planningLut = useMemo(() => {
+    const refParams = createDefaultSequenceParams('T1_SE', 'AXIAL', scanner.fieldStrength);
+    return buildTissueSignalLUT('T1_SE', refParams, scanner.fieldStrength);
+  }, [scanner.fieldStrength]);
+
+  const totalQueueRemainingSec = useMemo(() => {
+    return sequences
+      .filter((s) => s.status !== 'COMPLETED')
+      .reduce((acc, s) => acc + computeDynamicMetrics(s.type, s.params, scanner).scanTimeSec, 0);
+  }, [sequences, scanner]);
+
+  const handleFieldChange = (field: FieldStrength) => {
+    setScanner((prev) => ({
+      ...createScannerConfig(field),
+      coil: prev.coil,
+    }));
+  };
+
+  const handleSelectProtocol = (protoId: string) => {
+    const found = protocols.find((p) => p.id === protoId);
+    if (!found || !found.available) return;
+    setActiveProtocolId(protoId);
+    const instantiated = instantiateProtocolSequences(found);
+    setSequences(instantiated);
+    setSelectedSeqId(instantiated[0]?.id ?? null);
+  };
+
+  const handleRestoreProtocols = () => {
+    const brain15 = createBrainProtocol(1.5);
+    const brain30 = createBrainProtocol(3.0);
+    setProtocols([brain15, brain30, ...PENDING_ANATOMY_PROTOCOLS]);
+    const target = scanner.fieldStrength === 3.0 ? brain30 : brain15;
+    setActiveProtocolId(target.id);
+    const instantiated = instantiateProtocolSequences(target);
+    setSequences(instantiated);
+    setSelectedSeqId(instantiated[0]?.id ?? null);
+  };
+
+  const handleImportProtocolJson = (jsonText: string) => {
+    try {
+      const parsed = JSON.parse(jsonText);
+      if (!Array.isArray(parsed.sequences) || parsed.sequences.length === 0) return;
+      const customProto: ProtocolTemplate = {
+        id: `proto-custom-${Date.now()}`,
+        name: parsed.name || 'Protocolo Importado',
+        region: 'Cerebro',
+        fieldStrength: scanner.fieldStrength,
+        available: true,
+        description: 'Protocolo importado desde JSON local.',
+        sequences: parsed.sequences,
+      };
+      setProtocols((prev) => [customProto, ...prev]);
+      setActiveProtocolId(customProto.id);
+      const instantiated = instantiateProtocolSequences(customProto);
+      setSequences(instantiated);
+      setSelectedSeqId(instantiated[0]?.id ?? null);
+    } catch {
+      // Ignore malformed JSON gracefully
+    }
+  };
+
+  const updateSelectedSeqParams = (updater: (prev: SequenceParams) => SequenceParams) => {
+    if (!selectedSeq) return;
+    setSequences((prev) =>
+      prev.map((s) => (s.id === selectedSeq.id ? { ...s, params: updater(s.params) } : s))
+    );
+  };
+
+  const updateActiveStack = (updater: (prev: StackGeometry) => StackGeometry) => {
+    updateSelectedSeqParams((prev) => ({
+      ...prev,
+      stacks: prev.stacks.map((st, idx) => (idx === prev.activeStackIndex ? updater(st) : st)),
+    }));
+  };
+
+  const handleAddSequence = (type: SequenceType) => {
+    const newItem: SequenceItem = {
+      id: `seq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${type} Personalizada`,
+      type,
+      status: 'PENDING',
+      params: createDefaultSequenceParams(type, 'AXIAL', scanner.fieldStrength),
+      baselineParams: createDefaultSequenceParams(type, 'AXIAL', scanner.fieldStrength),
+    };
+    setSequences((prev) => [...prev, newItem]);
+    setSelectedSeqId(newItem.id);
+  };
+
+  const handleDuplicateSeq = (id: string) => {
+    const orig = sequences.find((s) => s.id === id);
+    if (!orig) return;
+    const copy: SequenceItem = {
+      id: `seq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${orig.name} (Copia)`,
+      type: orig.type,
+      status: 'PENDING',
+      params: structuredClone(orig.params),
+      baselineParams: structuredClone(orig.params),
+    };
+    const idx = sequences.findIndex((s) => s.id === id);
+    const next = [...sequences];
+    next.splice(idx + 1, 0, copy);
+    setSequences(next);
+    setSelectedSeqId(copy.id);
+  };
+
+  const handleDeleteSeq = (id: string) => {
+    if (sequences.length <= 1) return;
+    const next = sequences.filter((s) => s.id !== id);
+    setSequences(next);
+    if (selectedSeqId === id) {
+      setSelectedSeqId(next[0]?.id ?? null);
+    }
+  };
+
+  const handleMoveSeq = (id: string, dir: -1 | 1) => {
+    const idx = sequences.findIndex((s) => s.id === id);
+    const targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= sequences.length) return;
+    const next = [...sequences];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    setSequences(next);
+  };
+
+  const handleCopyGeometryFromSelected = (targetId: string) => {
+    if (!selectedSeq) return;
+    const srcStacks = structuredClone(selectedSeq.params.stacks);
+    setSequences((prev) =>
+      prev.map((s) =>
+        s.id === targetId
+          ? {
+              ...s,
+              params: {
+                ...s.params,
+                stacks: srcStacks,
+                activeStackIndex: 0,
+                linkedGeometryFromId: selectedSeq.id,
+              },
+            }
+          : s
+      )
+    );
+  };
+
+  const handlePrepareExercise = (exerciseId: string) => {
+    if (exerciseId === 'ex-acpc-axial') {
+      const target = sequences.find((s) => s.type === 'T2_TSE') ?? sequences[0];
+      if (target) {
+        setSelectedSeqId(target.id);
+        setSurveyAcquired(true);
+        setSequences((prev) =>
+          prev.map((s) =>
+            s.id === target.id
+              ? {
+                  ...s,
+                  params: {
+                    ...s.params,
+                    stacks: [
+                      {
+                        ...s.params.stacks[0],
+                        orientation: 'AXIAL',
+                        angRL: 6,
+                        angAP: 9,
+                        center: { x: 14, y: -12, z: 18 },
+                        numSlices: 16,
+                      },
+                    ],
+                  },
+                }
+              : s
+          )
+        );
+      }
+    } else if (exerciseId === 'ex-fix-aliasing') {
+      const target = sequences.find((s) => s.type === 'T2_TSE') ?? sequences[0];
+      if (target) {
+        setSelectedSeqId(target.id);
+        setSurveyAcquired(true);
+        setSequences((prev) =>
+          prev.map((s) =>
+            s.id === target.id
+              ? {
+                  ...s,
+                  params: {
+                    ...s.params,
+                    stacks: [
+                      {
+                        ...s.params.stacks[0],
+                        fovPhase: 145,
+                        foldOverSuppression: false,
+                        oversamplingPercent: 0,
+                      },
+                    ],
+                  },
+                }
+              : s
+          )
+        );
+      }
+    } else if (exerciseId === 'ex-flair-csf') {
+      const target = sequences.find((s) => s.type === 'FLAIR') ?? sequences[0];
+      if (target) {
+        setSelectedSeqId(target.id);
+        setSurveyAcquired(true);
+        setSequences((prev) =>
+          prev.map((s) =>
+            s.id === target.id ? { ...s, params: { ...s.params, ti: 1200, te: 80 } } : s
+          )
+        );
+      }
+    } else if (exerciseId === 'ex-snr-time') {
+      const target = sequences.find((s) => s.type === 'T2_TSE') ?? sequences[0];
+      if (target) {
+        setSelectedSeqId(target.id);
+        setSurveyAcquired(true);
+        setSequences((prev) =>
+          prev.map((s) =>
+            s.id === target.id
+              ? { ...s, params: { ...s.params, nsa: 4, senseFactor: 1.0, bandwidthHzPx: 100 } }
+              : s
+          )
+        );
+      }
+    }
+  };
+
+  // Async Acquisition Runner (faithful to planned 3D Stack geometry, immutable snapshot!)
+  const handleStartScan = async () => {
+    if (!selectedSeq || !activeMetrics || isScanning) return;
+    scanCancelRef.current = false;
+    scanPausedRef.current = false;
+    setIsScanning(true);
+    setIsPaused(false);
+
+    // Take immutable snapshots at Start Scan
+    const seqSnapshot = structuredClone(selectedSeq);
+    const scannerSnapshot = structuredClone(scanner);
+    const patientSnapshot = structuredClone(patient);
+    const metricsSnapshot = structuredClone(activeMetrics);
+
+    const setSeqStatus = (status: SequenceItem['status']) => {
+      setSequences((prev) => prev.map((s) => (s.id === seqSnapshot.id ? { ...s, status } : s)));
+    };
+
+    const sleepWithPause = async (ms: number) => {
+      if (ms <= 0) return;
+      let elapsed = 0;
+      const step = 40;
+      while (elapsed < ms) {
+        if (scanCancelRef.current) return;
+        if (!scanPausedRef.current) {
+          elapsed += step;
+        }
+        await new Promise((r) => setTimeout(r, step));
+      }
+    };
+
+    try {
+      // Phase 1: Preparation (RF shim, F0 tune, receiver gain)
+      setSeqStatus('PREPARING');
+      setPhaseLabel('Preparación (Shimming B0 / Ajuste F0 / Ganancia RF)...');
+      setProgressPercent(6);
+      setRemainingSec(metricsSnapshot.scanTimeSec);
+      await sleepWithPause(scanSpeed === 0 ? 10 : Math.min(600, 1200 / scanSpeed));
+      if (scanCancelRef.current) throw new Error('CANCELLED');
+
+      // Phase 2: Acquisition & Slice-by-slice faithful 3D reconstruction
+      setSeqStatus('SCANNING');
+      setPhaseLabel('Adquiriendo señal y llenando Espacio K...');
+
+      const stack =
+        seqSnapshot.params.stacks[seqSnapshot.params.activeStackIndex] ?? seqSnapshot.params.stacks[0];
+      const totalSlices = stack.numSlices;
+      const totalSimMs =
+        scanSpeed === 0 ? 0 : Math.min(6000, Math.max(350, (metricsSnapshot.scanTimeSec * 1000) / scanSpeed));
+      const perSliceWaitMs = totalSimMs / Math.max(1, totalSlices);
+
+      const acquiredSlices: AcquiredSlice[] = [];
+      const b0Slices: AcquiredSlice[] = [];
+      const highB = seqSnapshot.params.bValues[seqSnapshot.params.bValues.length - 1] ?? 1000;
+
+      for (let i = 0; i < totalSlices; i++) {
+        if (scanCancelRef.current) throw new Error('CANCELLED');
+        while (scanPausedRef.current) {
+          if (scanCancelRef.current) throw new Error('CANCELLED');
+          await new Promise((r) => setTimeout(r, 60));
+        }
+
+        if (seqSnapshot.type === 'DWI') {
+          const s0 = acquireSingleSlice(
+            activeVolume,
+            stack,
+            i,
+            'DWI',
+            seqSnapshot.params,
+            scannerSnapshot,
+            patientSnapshot,
+            metricsSnapshot,
+            0
+          );
+          const sb = acquireSingleSlice(
+            activeVolume,
+            stack,
+            i,
+            'DWI',
+            seqSnapshot.params,
+            scannerSnapshot,
+            patientSnapshot,
+            metricsSnapshot,
+            highB
+          );
+          b0Slices.push(s0);
+          acquiredSlices.push(sb);
+        } else {
+          const sl = acquireSingleSlice(
+            activeVolume,
+            stack,
+            i,
+            seqSnapshot.type,
+            seqSnapshot.params,
+            scannerSnapshot,
+            patientSnapshot,
+            metricsSnapshot
+          );
+          acquiredSlices.push(sl);
+        }
+
+        const frac = (i + 1) / totalSlices;
+        setProgressPercent(10 + frac * 82);
+        setRemainingSec(Math.max(0, metricsSnapshot.scanTimeSec * (1 - frac)));
+
+        if (perSliceWaitMs > 0) {
+          await sleepWithPause(perSliceWaitMs);
+        } else if (i % 6 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+
+      if (scanCancelRef.current) throw new Error('CANCELLED');
+
+      // Phase 3: Reconstruction & Saving immutable series
+      setSeqStatus('RECONSTRUCTING');
+      setPhaseLabel('Reconstruyendo serie final...');
+      setProgressPercent(96);
+      await sleepWithPause(scanSpeed === 0 ? 10 : 180);
+
+      // Compute sensible default W/L from middle slice
+      const midSlice = acquiredSlices[Math.floor(acquiredSlices.length / 2)];
+      let maxVal = 500;
+      if (midSlice) {
+        maxVal = 0;
+        for (let k = 0; k < midSlice.data.length; k++) {
+          if (midSlice.data[k] > maxVal) maxVal = midSlice.data[k];
+        }
+        maxVal = Math.max(120, maxVal);
+      }
+
+      const newSeries: AcquiredSeries = {
+        id: `series-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sequenceId: seqSnapshot.id,
+        sequenceName: seqSnapshot.name,
+        sequenceType: seqSnapshot.type,
+        timestamp: new Date().toISOString(),
+        scannerSnapshot,
+        patientSnapshot,
+        paramsSnapshot: seqSnapshot.params,
+        metricsSnapshot,
+        slices: acquiredSlices,
+        defaultWindowWidth: Math.round(maxVal * 0.95),
+        defaultWindowLevel: Math.round(maxVal * 0.45),
+      };
+
+      const seriesToAdd: AcquiredSeries[] = [newSeries];
+
+      // Auto-generate quantitative ADC map series if DWI + computeAdc
+      if (seqSnapshot.type === 'DWI' && seqSnapshot.params.computeAdc && b0Slices.length === acquiredSlices.length) {
+        const adcSlices = acquiredSlices.map((sb, idx) => computeAdcSliceFromDwi(b0Slices[idx], sb, highB));
+        seriesToAdd.push({
+          id: `series-adc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          sequenceId: seqSnapshot.id,
+          sequenceName: `${seqSnapshot.name} [Mapa ADC]`,
+          sequenceType: 'ADC',
+          timestamp: new Date().toISOString(),
+          scannerSnapshot,
+          patientSnapshot,
+          paramsSnapshot: seqSnapshot.params,
+          metricsSnapshot,
+          slices: adcSlices,
+          defaultWindowWidth: 820,
+          defaultWindowLevel: 380,
+        });
+      }
+
+      setAcquiredSeries((prev) => [...prev, ...seriesToAdd]);
+      setSelectedSeriesId(newSeries.id);
+      if (seqSnapshot.type === 'SURVEY') {
+        setSurveyAcquired(true);
+      }
+
+      setSequences((prev) =>
+        prev.map((s) =>
+          s.id === seqSnapshot.id ? { ...s, status: 'COMPLETED', acquiredSeriesId: newSeries.id } : s
+        )
+      );
+
+      setProgressPercent(100);
+      setRemainingSec(0);
+      setPhaseLabel(`Completada: ${seqSnapshot.name} (${acquiredSlices.length} cortes)`);
+    } catch {
+      setSeqStatus('CANCELLED');
+      setPhaseLabel('Adquisición detenida por el operador');
+      setProgressPercent(0);
+    } finally {
+      setIsScanning(false);
+      setIsPaused(false);
+    }
+  };
+
+  const activeStack =
+    selectedSeq ? selectedSeq.params.stacks[selectedSeq.params.activeStackIndex] ?? selectedSeq.params.stacks[0] : null;
+  const hasBlockingError = activeMetrics?.warnings.some((w) => w.severity === 'error') ?? false;
+  const activeSeriesObj =
+    acquiredSeries.find((s) => s.id === selectedSeriesId) ?? acquiredSeries[acquiredSeries.length - 1] ?? null;
+
+  return (
+    <div className="workstation-shell">
+      <TopBar
+        patient={patient}
+        scanner={scanner}
+        onFieldChange={handleFieldChange}
+        totalRemainingSec={totalQueueRemainingSec}
+        scanStatusText={isScanning ? (isPaused ? 'PAUSADO' : 'ADQUIRIENDO') : 'LISTO'}
+        activeMetrics={activeMetrics}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+      />
+
+      {viewMode === 'CONSOLE' && (
+        <main className="workspace-main">
+          <ProtocolSidebar
+            protocols={protocols}
+            activeProtocolId={activeProtocolId}
+            onSelectProtocol={handleSelectProtocol}
+            onRestoreProtocols={handleRestoreProtocols}
+            onImportProtocolJson={handleImportProtocolJson}
+            sequences={sequences}
+            selectedSeqId={selectedSeq?.id ?? null}
+            onSelectSeq={setSelectedSeqId}
+            onAddSequence={handleAddSequence}
+            onDuplicateSeq={handleDuplicateSeq}
+            onDeleteSeq={handleDeleteSeq}
+            onMoveSeq={handleMoveSeq}
+            onCopyGeometryFromSelected={handleCopyGeometryFromSelected}
+            scanner={scanner}
+            isScanning={isScanning}
+          />
+
+          <section className={`viewport-area ${maximizedPane !== 'NONE' ? 'maximized' : ''}`}>
+            {(maximizedPane === 'NONE' || maximizedPane === 'AXIAL') && (
+              <MprViewport
+                plane="AXIAL"
+                volume={activeVolume}
+                lut={planningLut}
+                patientPosition={patient.position}
+                isocenterOffsetMm={patient.isocenterOffsetMm}
+                crosshairMm={crosshairMm}
+                onCrosshairChange={setCrosshairMm}
+                stack={activeStack}
+                onStackChange={updateActiveStack}
+                surveyAcquired={surveyAcquired}
+                isMaximized={maximizedPane === 'AXIAL'}
+                onToggleMaximize={() => setMaximizedPane((p) => (p === 'AXIAL' ? 'NONE' : 'AXIAL'))}
+                isActive={activePane === 'AXIAL'}
+                onActivate={() => setActivePane('AXIAL')}
+              />
+            )}
+
+            {(maximizedPane === 'NONE' || maximizedPane === 'SAGITTAL') && (
+              <MprViewport
+                plane="SAGITTAL"
+                volume={activeVolume}
+                lut={planningLut}
+                patientPosition={patient.position}
+                isocenterOffsetMm={patient.isocenterOffsetMm}
+                crosshairMm={crosshairMm}
+                onCrosshairChange={setCrosshairMm}
+                stack={activeStack}
+                onStackChange={updateActiveStack}
+                surveyAcquired={surveyAcquired}
+                isMaximized={maximizedPane === 'SAGITTAL'}
+                onToggleMaximize={() => setMaximizedPane((p) => (p === 'SAGITTAL' ? 'NONE' : 'SAGITTAL'))}
+                isActive={activePane === 'SAGITTAL'}
+                onActivate={() => setActivePane('SAGITTAL')}
+              />
+            )}
+
+            {(maximizedPane === 'NONE' || maximizedPane === 'CORONAL') && (
+              <MprViewport
+                plane="CORONAL"
+                volume={activeVolume}
+                lut={planningLut}
+                patientPosition={patient.position}
+                isocenterOffsetMm={patient.isocenterOffsetMm}
+                crosshairMm={crosshairMm}
+                onCrosshairChange={setCrosshairMm}
+                stack={activeStack}
+                onStackChange={updateActiveStack}
+                surveyAcquired={surveyAcquired}
+                isMaximized={maximizedPane === 'CORONAL'}
+                onToggleMaximize={() => setMaximizedPane((p) => (p === 'CORONAL' ? 'NONE' : 'CORONAL'))}
+                isActive={activePane === 'CORONAL'}
+                onActivate={() => setActivePane('CORONAL')}
+              />
+            )}
+
+            {(maximizedPane === 'NONE' || maximizedPane === 'ACQUIRED') && (
+              <AcquiredViewer
+                seriesList={acquiredSeries}
+                selectedSeriesId={selectedSeriesId}
+                onSelectSeries={setSelectedSeriesId}
+                isMaximized={maximizedPane === 'ACQUIRED'}
+                onToggleMaximize={() => setMaximizedPane((p) => (p === 'ACQUIRED' ? 'NONE' : 'ACQUIRED'))}
+                isActive={activePane === 'ACQUIRED'}
+                onActivate={() => setActivePane('ACQUIRED')}
+              />
+            )}
+          </section>
+
+          <ParameterPanel
+            sequence={selectedSeq}
+            metrics={activeMetrics}
+            scanner={scanner}
+            onUpdateParams={updateSelectedSeqParams}
+            onRenameSequence={(name) => {
+              if (!selectedSeq) return;
+              setSequences((prev) => prev.map((s) => (s.id === selectedSeq.id ? { ...s, name } : s)));
+            }}
+            disabled={isScanning}
+          />
+        </main>
+      )}
+
+      {viewMode === 'KSPACE' && selectedSeq && (
+        <KSpaceLab
+          volume={activeVolume}
+          activeSeries={activeSeriesObj}
+          activeSeqType={selectedSeq.type}
+          activeParams={selectedSeq.params}
+          field={scanner.fieldStrength}
+        />
+      )}
+
+      {viewMode === 'TEACHING' && (
+        <TeachingPanel
+          selectedSequence={selectedSeq}
+          metrics={activeMetrics}
+          field={scanner.fieldStrength}
+          onGoToConsole={() => setViewMode('CONSOLE')}
+          onPrepareExercise={handlePrepareExercise}
+        />
+      )}
+
+      {viewMode === 'PATIENT' && (
+        <PatientEquipmentView
+          patient={patient}
+          onPatientChange={setPatient}
+          scanner={scanner}
+          onScannerChange={setScanner}
+          activeVolume={activeVolume}
+          onSwitchVolume={(kind) => {
+            setActiveVolume(kind === 'QA' ? qaVolume : brainVolume);
+            setSurveyAcquired(true);
+          }}
+          onImportVolume={(vol) => {
+            setActiveVolume(vol);
+            setSurveyAcquired(true);
+          }}
+          onGoToConsole={() => setViewMode('CONSOLE')}
+        />
+      )}
+
+      <ScanControlBar
+        isScanning={isScanning}
+        isPaused={isPaused}
+        phaseLabel={phaseLabel}
+        progressPercent={progressPercent}
+        remainingSec={remainingSec}
+        speed={scanSpeed}
+        onSpeedChange={setScanSpeed}
+        onStartScan={handleStartScan}
+        onTogglePause={() => setIsPaused((p) => !p)}
+        onStopScan={() => {
+          scanCancelRef.current = true;
+        }}
+        onRepeatSelected={() => {
+          if (selectedSeq) handleDuplicateSeq(selectedSeq.id);
+        }}
+        canStart={Boolean(selectedSeq)}
+        hasBlockingError={hasBlockingError}
+        selectedSeqName={selectedSeq?.name ?? ''}
+      />
+    </div>
+  );
+}
+
+export default App;

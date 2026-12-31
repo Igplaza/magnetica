@@ -1,0 +1,512 @@
+import {
+  TissueId,
+  type DynamicMetrics,
+  type FieldStrength,
+  type MetricWarning,
+  type ScannerConfig,
+  type SequenceParams,
+  type SequenceType,
+} from '../types/mri';
+import { getStackCoverageMm } from '../geometry/mprEngine';
+
+export interface TissueProperties {
+  id: number;
+  name: string;
+  t1_15T: number; // ms
+  t1_30T: number; // ms
+  t2: number; // ms (weakly B0-dependent, slightly shorter at 3T)
+  t2Star_15T: number; // ms
+  t2Star_30T: number; // ms
+  pd: number; // Relative proton density [0..1]
+  adc: number; // Apparent diffusion coefficient (10^-3 mm^2/s)
+  fatFraction: number; // [0..1]
+}
+
+/**
+ * Reference tissue relaxation values at 1.5 T and 3.0 T based on published MRI literature
+ * (Stanisz et al. 2005, Bottomley et al. 1984, Wansapura et al. 1999).
+ * Educational simulation values — not for clinical diagnostic use.
+ */
+export const TISSUE_TABLE: Record<number, TissueProperties> = {
+  [TissueId.AIR]: {
+    id: TissueId.AIR,
+    name: 'Aire',
+    t1_15T: 1,
+    t1_30T: 1,
+    t2: 0.1,
+    t2Star_15T: 0.1,
+    t2Star_30T: 0.1,
+    pd: 0.0,
+    adc: 0.0,
+    fatFraction: 0.0,
+  },
+  [TissueId.CSF]: {
+    id: TissueId.CSF,
+    name: 'LCR (Líquido Cefalorraquídeo)',
+    t1_15T: 4000,
+    t1_30T: 4300,
+    t2: 2000,
+    t2Star_15T: 1200,
+    t2Star_30T: 900,
+    pd: 1.0,
+    adc: 3.0,
+    fatFraction: 0.0,
+  },
+  [TissueId.GM]: {
+    id: TissueId.GM,
+    name: 'Sustancia Gris (SG)',
+    t1_15T: 1120,
+    t1_30T: 1330,
+    t2: 95,
+    t2Star_15T: 66,
+    t2Star_30T: 48,
+    pd: 0.86,
+    adc: 0.85,
+    fatFraction: 0.0,
+  },
+  [TissueId.WM]: {
+    id: TissueId.WM,
+    name: 'Sustancia Blanca (SB)',
+    t1_15T: 780,
+    t1_30T: 830,
+    t2: 72,
+    t2Star_15T: 53,
+    t2Star_30T: 42,
+    pd: 0.77,
+    adc: 0.72,
+    fatFraction: 0.0,
+  },
+  [TissueId.FAT]: {
+    id: TissueId.FAT,
+    name: 'Grasa / Tejido Adiposo',
+    t1_15T: 260,
+    t1_30T: 360,
+    t2: 85,
+    t2Star_15T: 55,
+    t2Star_30T: 35,
+    pd: 0.98,
+    adc: 0.15,
+    fatFraction: 1.0,
+  },
+  [TissueId.MUSCLE]: {
+    id: TissueId.MUSCLE,
+    name: 'Músculo / Tejido Blando',
+    t1_15T: 1000,
+    t1_30T: 1410,
+    t2: 45,
+    t2Star_15T: 32,
+    t2Star_30T: 24,
+    pd: 0.8,
+    adc: 1.2,
+    fatFraction: 0.05,
+  },
+  [TissueId.BONE]: {
+    id: TissueId.BONE,
+    name: 'Hueso Cortical',
+    t1_15T: 500,
+    t1_30T: 600,
+    t2: 1.0,
+    t2Star_15T: 0.5,
+    t2Star_30T: 0.4,
+    pd: 0.08,
+    adc: 0.0,
+    fatFraction: 0.0,
+  },
+  [TissueId.BLOOD]: {
+    id: TissueId.BLOOD,
+    name: 'Sangre (Flujo)',
+    t1_15T: 1440,
+    t1_30T: 1930,
+    t2: 180,
+    t2Star_15T: 90,
+    t2Star_30T: 55,
+    pd: 0.9,
+    adc: 1.8,
+    fatFraction: 0.0,
+  },
+  [TissueId.MARKER]: {
+    id: TissueId.MARKER,
+    name: 'Foco Hiperintenso / Lesión Educativa',
+    t1_15T: 1480,
+    t1_30T: 1750,
+    t2: 165,
+    t2Star_15T: 110,
+    t2Star_30T: 80,
+    pd: 0.94,
+    adc: 0.45, // Restricted diffusion (bright on DWI, dark on ADC)
+    fatFraction: 0.0,
+  },
+};
+
+export function getTissueT1(t: TissueProperties, field: FieldStrength): number {
+  return field === 3.0 ? t.t1_30T : t.t1_15T;
+}
+
+export function getTissueT2(t: TissueProperties, field: FieldStrength): number {
+  // T2 slightly decreases (~10%) at 3.0 T for brain parenchyma
+  return field === 3.0 && t.id !== TissueId.CSF ? t.t2 * 0.9 : t.t2;
+}
+
+export function getTissueT2Star(t: TissueProperties, field: FieldStrength): number {
+  return field === 3.0 ? t.t2Star_30T : t.t2Star_15T;
+}
+
+/**
+ * Computes analytical MRI signal intensity (0..1000 scale) for a specific tissue
+ * under a given sequence, acquisition parameters, and magnetic field strength.
+ */
+export function computeTissueSignal(
+  tissueId: number,
+  seqType: SequenceType,
+  params: SequenceParams,
+  field: FieldStrength,
+  bValueOverride?: number
+): number {
+  const t = TISSUE_TABLE[tissueId];
+  if (!t || t.pd <= 0) return 0;
+
+  const t1 = getTissueT1(t, field);
+  const t2 = getTissueT2(t, field);
+  const t2s = getTissueT2Star(t, field);
+  const tr = Math.max(2, params.tr);
+  const te = Math.max(0.5, params.te);
+  const ti = Math.max(0, params.ti);
+  const faRad = (Math.max(1, Math.min(180, params.flipAngle)) * Math.PI) / 180;
+
+  // Blood flow void on Spin Echo / TSE sequences
+  let flowFactor = 1.0;
+  if (
+    tissueId === TissueId.BLOOD &&
+    (seqType === 'T1_SE' || seqType === 'T2_TSE' || seqType === 'PD_TSE' || seqType === 'FLAIR' || seqType === 'STIR')
+  ) {
+    flowFactor = 0.12;
+  }
+
+  let rawSignal = 0;
+
+  switch (seqType) {
+    case 'SURVEY':
+    case 'GRE_FFE':
+    case 'T1_3D': {
+      // Spoiled Gradient Echo (Ernst equation): S = PD * sin(a) * (1 - E1) / (1 - cos(a)*E1) * E2*
+      const e1 = Math.exp(-tr / t1);
+      const e2s = Math.exp(-te / t2s);
+      const denom = 1 - Math.cos(faRad) * e1;
+      rawSignal = t.pd * ((Math.sin(faRad) * (1 - e1)) / Math.max(1e-6, denom)) * e2s;
+      break;
+    }
+
+    case 'BSSFP': {
+      // Balanced SSFP (TrueFISP / bFFE): S ~ PD * sin(a) / (1 + cos(a) + (1 - cos(a))*(T1/T2)) * exp(-TE/T2)
+      const denom = 1 + Math.cos(faRad) + (1 - Math.cos(faRad)) * (t1 / Math.max(1, t2));
+      rawSignal = t.pd * (Math.sin(faRad) / Math.max(1e-6, denom)) * Math.exp(-te / t2);
+      break;
+    }
+
+    case 'FLAIR':
+    case 'STIR': {
+      // Inversion Recovery Spin Echo:
+      // S = PD * |1 - 2*exp(-TI/T1) + exp(-TR/T1)| * exp(-TE/T2)
+      const inv = Math.abs(1 - 2 * Math.exp(-ti / t1) + Math.exp(-tr / t1));
+      rawSignal = t.pd * inv * Math.exp(-te / t2);
+      break;
+    }
+
+    case 'DWI': {
+      // Spin-Echo EPI Diffusion Weighted: S(b) = S_T2 * exp(-b * ADC)
+      // Note: ADC in 10^-3 mm^2/s, b in s/mm^2 => b * ADC * 1e-3
+      const bVal = bValueOverride ?? params.bValues[params.bValues.length - 1] ?? 1000;
+      const e1 = Math.exp(-tr / t1);
+      const e2 = Math.exp(-te / t2);
+      rawSignal = t.pd * (1 - e1) * e2 * Math.exp(-bVal * t.adc * 1e-3);
+      break;
+    }
+
+    case 'ADC': {
+      // Direct quantitative ADC map scaled for display (0..3.0 x 10^-3 mm^2/s -> 0..900)
+      return t.adc * 280;
+    }
+
+    case 'T1_SE':
+    case 'T2_TSE':
+    case 'PD_TSE':
+    default: {
+      // Spin Echo / Turbo Spin Echo: S = PD * (1 - exp(-TR/T1)) * exp(-TE/T2)
+      // Refocusing flip angle < 180 slightly reduces signal & SAR in TSE
+      const refocFactor =
+        seqType === 'T2_TSE' || seqType === 'PD_TSE'
+          ? 0.65 + 0.35 * Math.sin(((params.refocusingAngle / 2) * Math.PI) / 180)
+          : 1.0;
+      rawSignal = t.pd * (1 - Math.exp(-tr / t1)) * Math.exp(-te / t2) * refocFactor;
+      break;
+    }
+  }
+
+  // Fat suppression (SPIR, SPAIR, Water Excitation, Dixon Water-only)
+  if (t.fatFraction > 0.2 && params.fatSuppression !== 'NONE' && seqType !== 'STIR') {
+    const failure = params.artifacts.enabled ? params.artifacts.fatSatFailure / 100 : 0;
+    let suppressionEff = 0.85;
+    if (params.fatSuppression === 'SPAIR') suppressionEff = 0.92;
+    else if (params.fatSuppression === 'DIXON') suppressionEff = 0.95;
+    else if (params.fatSuppression === 'WATER_EXCITATION') suppressionEff = 0.88;
+    else if (params.fatSuppression === 'SPIR') suppressionEff = 0.82;
+
+    const effectiveSuppress = suppressionEff * (1 - failure * 0.85);
+    rawSignal *= 1 - t.fatFraction * effectiveSuppress;
+  }
+
+  // Scale to clinical-like display dynamic range [0..950]
+  return Math.max(0, rawSignal * flowFactor * 950);
+}
+
+/**
+ * Builds a fast 16-entry LUT of signal intensity indexed by TissueId.
+ */
+export function buildTissueSignalLUT(
+  seqType: SequenceType,
+  params: SequenceParams,
+  field: FieldStrength,
+  bValueOverride?: number
+): Float32Array {
+  const lut = new Float32Array(16);
+  for (let id = 0; id <= 8; id++) {
+    lut[id] = computeTissueSignal(id, seqType, params, field, bValueOverride);
+  }
+  return lut;
+}
+
+/**
+ * Computes all real-time dynamic acquisition indicators, constraints, and warnings.
+ * Explicitly models 2D, 3D, TSE (Turbo Factor), GRE, EPI (DWI), SENSE/Compressed SENSE,
+ * NSA, Scan Percentage, Halfscan, Bandwidth, WFS, and educational SAR/PNS.
+ */
+export function computeDynamicMetrics(
+  seqType: SequenceType,
+  params: SequenceParams,
+  scanner: ScannerConfig
+): DynamicMetrics {
+  const stack = params.stacks[params.activeStackIndex] ?? params.stacks[0];
+  const warnings: MetricWarning[] = [];
+
+  const fovRead = Math.max(40, stack.fovRead);
+  const fovPhase = Math.max(40, stack.fovPhase);
+  const matFreq = Math.max(32, params.matrixFreq);
+  const matPhase = Math.max(32, params.matrixPhase);
+  const reconMat = Math.max(matFreq, params.reconMatrix);
+  const scanPct = Math.max(0.5, Math.min(1.0, params.scanPercentage / 100));
+  const halfscan = Math.max(0.6, Math.min(1.0, params.halfscan));
+  const sense = Math.max(1.0, params.senseFactor);
+  const nsa = Math.max(1, params.nsa);
+  const bw = Math.max(50, params.bandwidthHzPx);
+  const etl =
+    seqType === 'T2_TSE' || seqType === 'PD_TSE' || seqType === 'FLAIR' || seqType === 'STIR'
+      ? Math.max(1, params.turboFactor)
+      : seqType === 'DWI' || seqType === 'ADC'
+        ? Math.max(1, params.epiFactor)
+        : 1;
+
+  // Spatial resolution & voxel volume
+  const effectivePhaseLines = Math.round(matPhase * scanPct);
+  const voxelReadMm = fovRead / matFreq;
+  const voxelPhaseMm = fovPhase / Math.max(1, effectivePhaseLines);
+  const voxelSliceMm = stack.sliceThickness;
+  const voxelVolumeMm3 = voxelReadMm * voxelPhaseMm * voxelSliceMm;
+  const reconPixelMm = Math.min(fovRead, fovPhase) / reconMat;
+  const coverageMm = getStackCoverageMm(stack);
+
+  // Minimum TE and TR constraints
+  const readoutDurationMs = (1000 / bw) * 0.5;
+  const minTeMs =
+    seqType === 'GRE_FFE' || seqType === 'T1_3D' || seqType === 'BSSFP' || seqType === 'SURVEY'
+      ? Math.max(1.8, Math.round((1.5 + readoutDurationMs) * 10) / 10)
+      : seqType === 'DWI' || seqType === 'ADC'
+        ? Math.max(55, Math.round(45 + params.epiFactor * 0.55))
+        : Math.max(6, Math.round(params.echoSpacing * (seqType === 'T1_SE' ? 1.0 : 1.5)));
+
+  const perSliceTimeMs =
+    seqType === 'FLAIR' || seqType === 'STIR'
+      ? params.ti + params.te + etl * params.echoSpacing + 25
+      : seqType === 'DWI' || seqType === 'ADC'
+        ? params.te + 45
+        : seqType === 'GRE_FFE' || seqType === 'T1_3D' || seqType === 'BSSFP' || seqType === 'SURVEY'
+          ? params.te + 3.5
+          : params.te + etl * params.echoSpacing + 18;
+
+  // Multislice interleaving: 2D SE/TSE fits multiple slices inside one TR
+  const minTrMs =
+    params.mode === '3D' || seqType === 'T1_3D' || seqType === 'BSSFP'
+      ? Math.round(perSliceTimeMs)
+      : seqType === 'GRE_FFE' || seqType === 'SURVEY'
+        ? Math.round(perSliceTimeMs * Math.min(stack.numSlices, 3))
+        : Math.round(Math.min(12000, perSliceTimeMs * Math.max(1, Math.ceil(stack.numSlices / 2.2))));
+
+  // Acquisition time (seconds)
+  const oversamplingMult = 1 + (stack.foldOverSuppression ? Math.max(0.25, stack.oversamplingPercent / 100) : stack.oversamplingPercent / 100);
+  const compSenseBonus = params.compressedSense ? 0.85 : 1.0;
+  const effectivePeSteps = (effectivePhaseLines * oversamplingMult * halfscan * compSenseBonus) / sense;
+  const totalStacks = Math.max(1, params.stacks.length);
+
+  let scanTimeSec = 0;
+  if (seqType === 'SURVEY') {
+    scanTimeSec = Math.max(8, (params.tr / 1000) * (effectivePeSteps / 2) * 3 * nsa);
+  } else if (params.mode === '3D' || seqType === 'T1_3D') {
+    scanTimeSec = (params.tr / 1000) * effectivePeSteps * stack.numSlices * nsa * totalStacks;
+  } else if (seqType === 'DWI' || seqType === 'ADC') {
+    const numB = Math.max(1, params.bValues.length);
+    const dirs = Math.max(1, params.diffusionDirections);
+    const bFactorSteps = 1 + (numB - 1) * dirs;
+    scanTimeSec = (params.tr / 1000) * Math.max(1, effectivePeSteps / etl) * nsa * bFactorSteps * totalStacks;
+  } else {
+    // 2D multislice SE/TSE/FLAIR/STIR/GRE
+    const packages = params.tr < minTrMs ? Math.ceil(minTrMs / Math.max(10, params.tr)) : 1;
+    scanTimeSec = (params.tr / 1000) * (effectivePeSteps / etl) * nsa * packages * totalStacks;
+  }
+
+  // Physiology gating overhead
+  if (params.respiratoryTrigger) {
+    scanTimeSec *= 1.65;
+  }
+  if (params.cardiacGating) {
+    const rrSec = 60 / Math.max(40, params.heartRateBpm);
+    scanTimeSec = Math.max(scanTimeSec, rrSec * (effectivePeSteps / etl) * nsa);
+  }
+
+  scanTimeSec = Math.max(2, Math.round(scanTimeSec * 10) / 10);
+
+  // Relative SNR model:
+  // SNR ~ B0 * V_voxel * sqrt(NSA * N_pe_eff * halfscan / (BW * SENSE_g))
+  // Normalized so standard 1.5T T2 axial (0.9x0.9x5mm, NSA=2, BW=220, SENSE=1) ~ 100
+  const b0Factor = scanner.fieldStrength === 3.0 ? 1.85 : 1.0;
+  const gFactorPenalty = sense > 1.0 ? 1 + 0.14 * (sense - 1) * (sense - 1) : 1.0;
+  const rawSnr =
+    b0Factor *
+    voxelVolumeMm3 *
+    Math.sqrt((nsa * effectivePhaseLines * halfscan) / (bw * sense)) /
+    gFactorPenalty;
+  const relativeSnr = Math.round(rawSnr * 16.5 * 10) / 10;
+
+  // Relative CNR (WM vs GM, and CSF vs GM)
+  const lut = buildTissueSignalLUT(seqType, params, scanner.fieldStrength);
+  const sigWm = lut[TissueId.WM];
+  const sigGm = lut[TissueId.GM];
+  const sigCsf = lut[TissueId.CSF];
+  const noiseFloor = Math.max(2.0, 260 / Math.max(5, relativeSnr));
+  const relativeCnrWmGm = Math.round((Math.abs(sigWm - sigGm) / noiseFloor) * 10) / 10;
+  const relativeCnrCsfGm = Math.round((Math.abs(sigCsf - sigGm) / noiseFloor) * 10) / 10;
+
+  // Water-Fat Shift (Chemical Shift Type 1):
+  // delta_f = 3.5 ppm * gamma * B0 (~224 Hz at 1.5T, ~447 Hz at 3.0T)
+  const fatWaterFreqHz = scanner.fieldStrength === 3.0 ? 447 : 224;
+  const wfsPixels = Math.round((fatWaterFreqHz / bw) * 100) / 100;
+  const wfsMm = Math.round(wfsPixels * voxelReadMm * 100) / 100;
+
+  // Educational SAR estimate (W/kg): scales with B0^2, FA^2, ETL, and inversely with TR
+  const b0Sq = (scanner.fieldStrength / 1.5) ** 2;
+  const faRatio = (params.flipAngle / 90) ** 2;
+  const refocRatio = etl > 1 ? etl * (params.refocusingAngle / 180) ** 2 * 0.45 : 0.25;
+  const irPenalty = seqType === 'FLAIR' || seqType === 'STIR' ? 1.35 : 1.0;
+  const fatSatPenalty = params.fatSuppression !== 'NONE' ? 1.18 : 1.0;
+  const trDuty = Math.min(3.5, 1000 / Math.max(10, params.tr));
+  const sarWkg =
+    Math.round(
+      Math.min(
+        4.8,
+        0.18 * b0Sq * (faRatio + refocRatio) * irPenalty * fatSatPenalty * Math.sqrt(trDuty) * (stack.numSlices / 20)
+      ) * 100
+    ) / 100;
+
+  // Educational PNS estimate (%)
+  const pnsPercent = Math.round(
+    Math.min(100, 18 + (bw / 600) * 28 + (seqType === 'DWI' ? 32 : 0) + (params.tr < 20 ? 18 : 0))
+  );
+
+  // Aliasing risk: head width is ~160mm RL, ~195mm AP
+  const anatomyExtentPhase = stack.phaseDirection === 'AP' ? 195 : 165;
+  const effectivePhaseFov = fovPhase * (1 + (stack.foldOverSuppression ? 0.3 : stack.oversamplingPercent / 100));
+  const aliasingRisk = effectivePhaseFov < anatomyExtentPhase - 5;
+
+  // Cross-talk risk: 2D multislice with gap < 10% of slice thickness
+  const crossTalkRisk = params.mode === '2D' && stack.numSlices > 1 && stack.gap < stack.sliceThickness * 0.1;
+
+  // Warnings & constraints
+  if (params.te < minTeMs) {
+    warnings.push({
+      severity: 'error',
+      code: 'TE_TOO_LOW',
+      message: `TE (${params.te} ms) es menor que el TE mínimo físico (${minTeMs} ms).`,
+    });
+  }
+  if (params.tr < minTrMs && seqType !== 'SURVEY' && seqType !== 'GRE_FFE' && seqType !== 'T1_3D' && seqType !== 'BSSFP') {
+    warnings.push({
+      severity: 'warning',
+      code: 'TR_MULTI_PACKAGE',
+      message: `TR (${params.tr} ms) < TR mínimo (${minTrMs} ms) para ${stack.numSlices} cortes: requiere concatenación (aumenta tiempo).`,
+    });
+  }
+  if (aliasingRisk) {
+    warnings.push({
+      severity: 'warning',
+      code: 'ALIASING_RISK',
+      message: `Riesgo de Aliasing (Fold-over): FOV de fase (${fovPhase} mm) < anatomía (${anatomyExtentPhase} mm). Active Fold-over suppression o aumente FOV/Oversampling.`,
+    });
+  }
+  if (crossTalkRisk) {
+    warnings.push({
+      severity: 'info',
+      code: 'CROSSTALK_RISK',
+      message: `GAP (${stack.gap} mm) < 10% del espesor (${stack.sliceThickness} mm): riesgo de Cross-talk entre cortes adyacentes.`,
+    });
+  }
+  if (wfsPixels > 2.5) {
+    warnings.push({
+      severity: 'warning',
+      code: 'HIGH_WFS',
+      message: `Water-Fat Shift elevado (${wfsPixels} px / ${wfsMm} mm). Aumente el Bandwidth (Hz/px) para reducir artefacto de desplazamiento químico.`,
+    });
+  }
+  const sarLimit =
+    params.sarMode === 'FIRST_LEVEL' ? scanner.sarLimitFirstLevelWkg : scanner.sarLimitNormalWkg;
+  if (sarWkg > sarLimit) {
+    warnings.push({
+      severity: 'error',
+      code: 'SAR_LIMIT',
+      message: `SAR estimado (${sarWkg} W/kg) supera el límite educativo del modo ${params.sarMode} (${sarLimit} W/kg). Reduzca Turbo Factor, Flip/Refocusing Angle o aumente TR.`,
+    });
+  }
+  if (relativeSnr < 25) {
+    warnings.push({
+      severity: 'warning',
+      code: 'LOW_SNR',
+      message: `SNR relativo bajo (${relativeSnr}). Considere aumentar NSA, espesor de corte o reducir matriz/SENSE.`,
+    });
+  }
+
+  return {
+    scanTimeSec,
+    minTrMs,
+    minTeMs,
+    relativeSnr,
+    relativeCnrWmGm,
+    relativeCnrCsfGm,
+    voxelReadMm: Math.round(voxelReadMm * 100) / 100,
+    voxelPhaseMm: Math.round(voxelPhaseMm * 100) / 100,
+    voxelSliceMm: Math.round(voxelSliceMm * 100) / 100,
+    voxelVolumeMm3: Math.round(voxelVolumeMm3 * 100) / 100,
+    reconPixelMm: Math.round(reconPixelMm * 100) / 100,
+    coverageMm: Math.round(coverageMm * 10) / 10,
+    wfsPixels,
+    wfsMm,
+    sarWkg,
+    pnsPercent,
+    aliasingRisk,
+    crossTalkRisk,
+    warnings,
+  };
+}
+
+export function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}

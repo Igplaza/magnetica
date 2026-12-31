@@ -1,0 +1,536 @@
+import type {
+  ArtifactConfig,
+  FieldStrength,
+  PatientRecord,
+  PlaneOrientation,
+  ProtocolTemplate,
+  ScannerConfig,
+  SequenceItem,
+  SequenceParams,
+  SequenceType,
+  StackGeometry,
+} from '../types/mri';
+
+export const DEFAULT_ARTIFACTS: ArtifactConfig = {
+  enabled: true,
+  motionLevel: 0,
+  aliasingEnabled: false,
+  chemicalShiftEnabled: true,
+  gibbsLevel: 0,
+  susceptibilityLevel: 0,
+  noiseMultiplier: 0.85,
+  crossTalkEnabled: true,
+  b0Inhomogeneity: 0,
+  fatSatFailure: 0,
+  metalArtifact: false,
+  zipperArtifact: false,
+  spikeArtifact: false,
+  senseArtifact: 0,
+};
+
+export function createStack(
+  orientation: PlaneOrientation,
+  overrides: Partial<StackGeometry> = {}
+): StackGeometry {
+  return {
+    id: `stack-${Math.random().toString(36).slice(2, 8)}`,
+    name: 'Stack 1',
+    orientation,
+    center: { x: 0, y: 0, z: 6 },
+    angRL: 0,
+    angAP: 0,
+    angFH: 0,
+    fovRead: 230,
+    fovPhase: 230,
+    sliceThickness: 5.0,
+    gap: 1.0,
+    numSlices: 22,
+    phaseDirection: orientation === 'AXIAL' ? 'RL' : 'AP',
+    foldOverSuppression: false,
+    oversamplingPercent: 10,
+    invertOrder: false,
+    satBands: [],
+    ...overrides,
+  };
+}
+
+export function createDefaultSequenceParams(
+  type: SequenceType,
+  orientation: PlaneOrientation = 'AXIAL',
+  field: FieldStrength = 1.5
+): SequenceParams {
+  const base: SequenceParams = {
+    mode: type === 'T1_3D' ? '3D' : '2D',
+    stacks: [createStack(orientation)],
+    activeStackIndex: 0,
+    tr: 500,
+    te: 12,
+    ti: 0,
+    flipAngle: 90,
+    turboFactor: 1,
+    echoSpacing: 9.5,
+    refocusingAngle: 180,
+    fatSuppression: 'NONE',
+    matrixFreq: 256,
+    matrixPhase: 224,
+    reconMatrix: 256,
+    scanPercentage: 85,
+    halfscan: 1.0,
+    bandwidthHzPx: 220,
+    senseFactor: 1.0,
+    compressedSense: false,
+    nsa: 1,
+    bValues: [0, 1000],
+    diffusionDirections: 3,
+    epiFactor: 45,
+    computeAdc: true,
+    cardiacGating: false,
+    respiratoryTrigger: false,
+    heartRateBpm: 70,
+    triggerDelayMs: 0,
+    breathHold: false,
+    sarMode: 'NORMAL',
+    artifacts: { ...DEFAULT_ARTIFACTS },
+  };
+
+  switch (type) {
+    case 'SURVEY':
+      return {
+        ...base,
+        stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 8, gap: 6, fovRead: 260, fovPhase: 260 })],
+        tr: 12,
+        te: 4.6,
+        flipAngle: 25,
+        matrixFreq: 160,
+        matrixPhase: 128,
+        bandwidthHzPx: 380,
+        nsa: 1,
+      };
+
+    case 'T1_SE':
+      return {
+        ...base,
+        tr: field === 3.0 ? 600 : 500,
+        te: 12,
+        flipAngle: 90,
+        turboFactor: 1,
+        matrixFreq: 256,
+        matrixPhase: 224,
+        bandwidthHzPx: 200,
+        nsa: 2,
+      };
+
+    case 'T2_TSE':
+      return {
+        ...base,
+        tr: field === 3.0 ? 4500 : 4000,
+        te: 100,
+        flipAngle: 90,
+        turboFactor: 16,
+        echoSpacing: 11,
+        refocusingAngle: 150,
+        matrixFreq: 288,
+        matrixPhase: 240,
+        bandwidthHzPx: 220,
+        senseFactor: 1.5,
+        nsa: 2,
+      };
+
+    case 'PD_TSE':
+      return {
+        ...base,
+        tr: 3200,
+        te: 18,
+        flipAngle: 90,
+        turboFactor: 8,
+        echoSpacing: 9,
+        refocusingAngle: 160,
+        matrixFreq: 256,
+        matrixPhase: 224,
+        bandwidthHzPx: 210,
+        nsa: 1,
+      };
+
+    case 'FLAIR':
+      return {
+        ...base,
+        tr: field === 3.0 ? 11000 : 9000,
+        te: 120,
+        ti: field === 3.0 ? 2800 : 2500,
+        flipAngle: 90,
+        turboFactor: 22,
+        echoSpacing: 10.5,
+        refocusingAngle: 140,
+        matrixFreq: 256,
+        matrixPhase: 208,
+        bandwidthHzPx: 240,
+        senseFactor: 1.6,
+        nsa: 1,
+      };
+
+    case 'STIR':
+      return {
+        ...base,
+        tr: 4200,
+        te: 60,
+        ti: field === 3.0 ? 210 : 165,
+        flipAngle: 90,
+        turboFactor: 12,
+        echoSpacing: 10,
+        refocusingAngle: 150,
+        fatSuppression: 'STIR',
+        matrixFreq: 256,
+        matrixPhase: 192,
+        bandwidthHzPx: 230,
+        nsa: 2,
+      };
+
+    case 'DWI':
+      return {
+        ...base,
+        tr: 3800,
+        te: 84,
+        flipAngle: 90,
+        epiFactor: 45,
+        fatSuppression: 'SPIR',
+        matrixFreq: 144,
+        matrixPhase: 144,
+        bandwidthHzPx: 1450,
+        senseFactor: 2.0,
+        nsa: 2,
+        bValues: [0, 1000],
+        diffusionDirections: 3,
+        computeAdc: true,
+      };
+
+    case 'GRE_FFE':
+      return {
+        ...base,
+        tr: 480,
+        te: 18,
+        flipAngle: 20,
+        matrixFreq: 256,
+        matrixPhase: 208,
+        bandwidthHzPx: 160,
+        nsa: 1,
+      };
+
+    case 'BSSFP':
+      return {
+        ...base,
+        tr: 6.2,
+        te: 3.1,
+        flipAngle: 50,
+        matrixFreq: 256,
+        matrixPhase: 256,
+        bandwidthHzPx: 540,
+        nsa: 2,
+      };
+
+    case 'T1_3D':
+      return {
+        ...base,
+        mode: '3D',
+        stacks: [
+          createStack('SAGITTAL', {
+            numSlices: 40,
+            sliceThickness: 2.5,
+            gap: 0,
+            fovRead: 240,
+            fovPhase: 240,
+          }),
+        ],
+        tr: 8.2,
+        te: 3.8,
+        flipAngle: 8,
+        matrixFreq: 240,
+        matrixPhase: 240,
+        bandwidthHzPx: 240,
+        senseFactor: 2.0,
+        compressedSense: true,
+        nsa: 1,
+      };
+
+    default:
+      return base;
+  }
+}
+
+export function createBrainProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: `proto-brain-${field}`,
+    name: `Cerebro Estándar (${field.toFixed(1)} T)`,
+    region: 'Cerebro',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo neurológico completo: Survey localizador, T1 SE sagital, T2 TSE axial, FLAIR axial, DWI/ADC axial, T2 TSE coronal y T1 3D FFE.',
+    sequences: [
+      {
+        name: 'Survey / Localizer 3-Planos',
+        type: 'SURVEY',
+        params: createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+      },
+      {
+        name: 'T1W_SE Sagital',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
+          stacks: [
+            createStack('SAGITTAL', {
+              numSlices: 21,
+              sliceThickness: 5.0,
+              gap: 1.0,
+              fovRead: 240,
+              fovPhase: 240,
+              phaseDirection: 'AP',
+            }),
+          ],
+        },
+      },
+      {
+        name: 'T2W_TSE Axial',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
+          stacks: [
+            createStack('AXIAL', {
+              numSlices: 25,
+              sliceThickness: 5.0,
+              gap: 1.0,
+              fovRead: 230,
+              fovPhase: 210,
+              phaseDirection: 'RL',
+              angRL: -8,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'T2W_FLAIR Axial',
+        type: 'FLAIR',
+        params: {
+          ...createDefaultSequenceParams('FLAIR', 'AXIAL', field),
+          stacks: [
+            createStack('AXIAL', {
+              numSlices: 25,
+              sliceThickness: 5.0,
+              gap: 1.0,
+              fovRead: 230,
+              fovPhase: 210,
+              phaseDirection: 'RL',
+              angRL: -8,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'DWI_EPI Axial (+ADC)',
+        type: 'DWI',
+        params: {
+          ...createDefaultSequenceParams('DWI', 'AXIAL', field),
+          stacks: [
+            createStack('AXIAL', {
+              numSlices: 25,
+              sliceThickness: 5.0,
+              gap: 1.0,
+              fovRead: 230,
+              fovPhase: 230,
+              phaseDirection: 'AP',
+              angRL: -8,
+            }),
+          ],
+        },
+      },
+      {
+        name: 'T2W_TSE Coronal',
+        type: 'T2_TSE',
+        params: {
+          ...createDefaultSequenceParams('T2_TSE', 'CORONAL', field),
+          stacks: [
+            createStack('CORONAL', {
+              numSlices: 23,
+              sliceThickness: 5.0,
+              gap: 1.0,
+              fovRead: 230,
+              fovPhase: 230,
+              phaseDirection: 'RL',
+            }),
+          ],
+        },
+      },
+      {
+        name: 'T1W_3D_FFE Sagital',
+        type: 'T1_3D',
+        params: createDefaultSequenceParams('T1_3D', 'SAGITTAL', field),
+      },
+    ],
+  };
+}
+
+export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
+  {
+    id: 'proto-cspine-pending',
+    name: 'Columna Cervical (Pendiente de volumen)',
+    region: 'Columna Cervical',
+    fieldStrength: 1.5,
+    available: false,
+    description: 'Estructura preparada para ampliación futura con fantoma/atlas cervical.',
+    sequences: [],
+  },
+  {
+    id: 'proto-lspine-pending',
+    name: 'Columna Lumbar (Pendiente de volumen)',
+    region: 'Columna Lumbar',
+    fieldStrength: 1.5,
+    available: false,
+    description: 'Estructura preparada para ampliación futura (T1/T2/STIR sagital y axial lumbar).',
+    sequences: [],
+  },
+  {
+    id: 'proto-knee-pending',
+    name: 'Rodilla (Pendiente de volumen)',
+    region: 'Rodilla',
+    fieldStrength: 1.5,
+    available: false,
+    description: 'Estructura preparada para ampliación futura (PD FatSat, T1 coronal, T2 sagital).',
+    sequences: [],
+  },
+  {
+    id: 'proto-shoulder-pending',
+    name: 'Hombro / Abdomen / Pelvis / CardioRM (Pendientes)',
+    region: 'Hombro',
+    fieldStrength: 1.5,
+    available: false,
+    description: 'Anatomías planificadas para Fase 6 (ver PENDIENTES.md).',
+    sequences: [],
+  },
+];
+
+export function instantiateProtocolSequences(proto: ProtocolTemplate): SequenceItem[] {
+  return proto.sequences.map((s, idx) => ({
+    id: `seq-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    name: s.name,
+    type: s.type,
+    status: 'PENDING',
+    params: structuredClone(s.params),
+    baselineParams: structuredClone(s.params),
+  }));
+}
+
+export const DEFAULT_PATIENT: PatientRecord = {
+  id: 'pat-default-001',
+  name: 'PACIENTE SIMULADO, 01',
+  patientId: 'SIM-2026-0001',
+  age: 34,
+  weightKg: 72,
+  heightCm: 174,
+  position: 'HFS',
+  isocenterOffsetMm: 0,
+  studyDescription: 'RM Encéfalo sin contraste (Simulación)',
+  anatomyRegion: 'Cerebro',
+};
+
+export function createScannerConfig(field: FieldStrength = 1.5): ScannerConfig {
+  return field === 3.0
+    ? {
+        modelName: 'MAGNETICA Nova 3.0T (Simulado)',
+        fieldStrength: 3.0,
+        maxGradientMTm: 45,
+        maxSlewRateTmS: 200,
+        coil: 'dStream Head 32ch',
+        sarLimitNormalWkg: 2.0,
+        sarLimitFirstLevelWkg: 4.0,
+      }
+    : {
+        modelName: 'MAGNETICA Core 1.5T (Simulado)',
+        fieldStrength: 1.5,
+        maxGradientMTm: 33,
+        maxSlewRateTmS: 180,
+        coil: 'dStream HeadNeck 20ch',
+        sarLimitNormalWkg: 2.0,
+        sarLimitFirstLevelWkg: 4.0,
+      };
+}
+
+export interface ParamTooltipInfo {
+  title: string;
+  meaning: string;
+  increaseEffect: string;
+  decreaseEffect: string;
+}
+
+export const PARAM_TOOLTIPS: Record<string, ParamTooltipInfo> = {
+  tr: {
+    title: 'TR (Tiempo de Repetición)',
+    meaning: 'Tiempo en ms entre pulsos de excitación sucesivos sobre el mismo corte. Controla la recuperación longitudinal (ponderación T1).',
+    increaseEffect: 'Más tiempo de adquisición, mayor SNR, más cortes posibles por TR, menor contraste T1.',
+    decreaseEffect: 'Menor tiempo de adquisición, mayor contraste T1, menor SNR y menos cortes por TR.',
+  },
+  te: {
+    title: 'TE (Tiempo de Eco)',
+    meaning: 'Tiempo en ms desde el pulso de excitación hasta el pico del eco. Controla el decaimiento transversal (ponderación T2/T2*).',
+    increaseEffect: 'Mayor ponderación T2 (LCR y edema más brillantes), menor SNR por mayor decaimiento.',
+    decreaseEffect: 'Mayor SNR, menor ponderación T2 (más ponderado a T1 o DP).',
+  },
+  ti: {
+    title: 'TI (Tiempo de Inversión)',
+    meaning: 'Tiempo entre el pulso inversor de 180° y el pulso de 90°. Anula un tejido cuando TI ≈ 0.693 × T1.',
+    increaseEffect: 'Desplaza el punto de anulación hacia tejidos con T1 más largo (p.ej. LCR ~2500-2800 ms en FLAIR).',
+    decreaseEffect: 'Desplaza la anulación hacia tejidos con T1 corto (p.ej. grasa ~165-210 ms en STIR).',
+  },
+  flipAngle: {
+    title: 'Flip Angle (Ángulo de Excitación)',
+    meaning: 'Ángulo de inclinación de la magnetización neta respecto al eje B0.',
+    increaseEffect: 'En GRE aumenta ponderación T1 y SAR; superar el ángulo de Ernst reduce SNR.',
+    decreaseEffect: 'En GRE reduce ponderación T1 (más DP/T2*) y disminuye SAR.',
+  },
+  turboFactor: {
+    title: 'Turbo Factor / ETL (Echo Train Length)',
+    meaning: 'Cantidad de ecos adquiridos por cada TR en secuencias Turbo Spin Echo.',
+    increaseEffect: 'Reduce fuertemente el tiempo de adquisición, pero aumenta SAR y desenfoque T2 (blurring).',
+    decreaseEffect: 'Mejora nitidez y reduce SAR, pero incrementa el tiempo de escaneo.',
+  },
+  fovRead: {
+    title: 'FOV Frecuencia / Fase (Field of View)',
+    meaning: 'Tamaño físico en mm del campo de visión reconstruido.',
+    increaseEffect: 'Mayor cobertura y mayor tamaño de vóxel (más SNR), pero menor resolución espacial.',
+    decreaseEffect: 'Mejor resolución espacial, pero menor SNR y mayor riesgo de Aliasing en dirección de fase.',
+  },
+  sliceThickness: {
+    title: 'Espesor de Corte (Slice Thickness)',
+    meaning: 'Grosor físico del corte en mm.',
+    increaseEffect: 'Aumenta SNR linealmente y la cobertura total, pero incrementa el efecto de volumen parcial.',
+    decreaseEffect: 'Mejor resolución en Z y menos volumen parcial, pero cae el SNR.',
+  },
+  gap: {
+    title: 'GAP (Separación entre cortes)',
+    meaning: 'Espacio no excitado entre cortes adyacentes en adquisiciones 2D.',
+    increaseEffect: 'Aumenta cobertura total y evita Cross-talk, pero puede omitir lesiones pequeñas entre cortes.',
+    decreaseEffect: 'Menor riesgo de omitir anatomía, pero si GAP < 10% del espesor aparece Cross-talk.',
+  },
+  matrixFreq: {
+    title: 'Matriz de Adquisición (Frecuencia × Fase)',
+    meaning: 'Número de muestras en frecuencia y pasos de codificación de fase.',
+    increaseEffect: 'Mayor resolución espacial, pero cae el SNR y (en fase) aumenta el tiempo de escaneo.',
+    decreaseEffect: 'Adquisición más rápida y mayor SNR, pero menor detalle espacial y más artefacto de Gibbs.',
+  },
+  nsa: {
+    title: 'NSA / NEX (Promedios de Señal)',
+    meaning: 'Número de veces que se adquiere y promedia cada línea del espacio K.',
+    increaseEffect: 'Aumenta SNR proporcionalmente a √NSA y atenúa movimiento, pero multiplica el tiempo linealmente.',
+    decreaseEffect: 'Reduce tiempo de escaneo linealmente, pero disminuye el SNR.',
+  },
+  senseFactor: {
+    title: 'SENSE (Aceleración Paralela)',
+    meaning: 'Factor de submuestreo en fase reconstruido mediante perfiles de sensibilidad de bobina (aproximación educativa).',
+    increaseEffect: 'Reduce tiempo de adquisición (~1/R), pero penaliza SNR por √R y factor geométrico g.',
+    decreaseEffect: 'Mayor SNR y menor riesgo de artefactos de reconstrucción paralela, pero más tiempo.',
+  },
+  bandwidthHzPx: {
+    title: 'Bandwidth (Ancho de Banda, Hz/píxel)',
+    meaning: 'Rango de frecuencias asignado a cada píxel en la dirección de lectura.',
+    increaseEffect: 'Reduce desplazamiento químico (WFS) y TE mínimo, pero disminuye SNR (∝ 1/√BW).',
+    decreaseEffect: 'Aumenta SNR, pero incrementa Water-Fat Shift y susceptibilidad.',
+  },
+};
