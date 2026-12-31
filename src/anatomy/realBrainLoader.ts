@@ -33,7 +33,7 @@ const BUNDLED_VOLUMES: Record<BundledAnatomyKey, BundledVolumeMeta> = {
   },
   PROSTATE: {
     id: 'magnetica-real-pelvis-prostate-v1',
-    url: './volumes/real_pelvis_prostate.bin.gz',
+    url: './volumes/real_pelvis_t2.bin.gz',
     name: 'Pelvis / Próstata Real 3D (RM T2 TSE)',
     sourceLabel:
       'RM pélvica/prostática humana real anonimizada (TCIA PROSTATEx / MONAI — CC BY 3.0, RAS)',
