@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { HelpCircle, Plus, RotateCcw } from 'lucide-react';
+import { HelpCircle, Link2, Plus, RotateCcw, Unlink2 } from 'lucide-react';
 import type {
   DynamicMetrics,
   FatSuppressionType,
@@ -42,6 +42,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<ParamTab>('GEOMETRY');
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [isoVoxelLock, setIsoVoxelLock] = useState(false);
 
   if (!sequence || !metrics) {
     return (
@@ -63,6 +64,37 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
       ...prev,
       stacks: prev.stacks.map((s, i) => (i === prev.activeStackIndex ? updater(s) : s)),
     }));
+  };
+
+  // Philips-style Voxel-Driven Matrix helpers: changing ACQ Voxel (mm) recalculates ACQ Matrix automatically!
+  const setAcqVoxelRead = (targetVoxMm: number) => {
+    const v = Math.max(0.35, Math.min(4.0, targetVoxMm));
+    const nextFreq = Math.max(48, Math.min(640, Math.round(stack.fovRead / v)));
+    onUpdateParams((prev) => {
+      if (!isoVoxelLock) return { ...prev, matrixFreq: nextFreq };
+      const scanPct = Math.max(0.5, prev.scanPercentage / 100);
+      const nextPhase = Math.max(48, Math.min(640, Math.round(stack.fovPhase / (v * scanPct))));
+      return { ...prev, matrixFreq: nextFreq, matrixPhase: nextPhase };
+    });
+  };
+
+  const setAcqVoxelPhase = (targetVoxMm: number) => {
+    const v = Math.max(0.35, Math.min(4.0, targetVoxMm));
+    onUpdateParams((prev) => {
+      const scanPct = Math.max(0.5, prev.scanPercentage / 100);
+      const nextPhase = Math.max(48, Math.min(640, Math.round(stack.fovPhase / (v * scanPct))));
+      if (!isoVoxelLock) return { ...prev, matrixPhase: nextPhase };
+      const nextFreq = Math.max(48, Math.min(640, Math.round(stack.fovRead / v)));
+      return { ...prev, matrixFreq: nextFreq, matrixPhase: nextPhase };
+    });
+  };
+
+  // Bidirectional WFS (pix) <-> Bandwidth (Hz/px) like Philips
+  const fatWaterFreqHz = scanner.fieldStrength === 3.0 ? 447 : 224;
+  const setWfsPixels = (targetWfs: number) => {
+    const clampedWfs = Math.max(0.2, Math.min(8.0, targetWfs));
+    const nextBw = Math.max(60, Math.min(2000, Math.round(fatWaterFreqHz / clampedWfs)));
+    onUpdateParams((prev) => ({ ...prev, bandwidthHzPx: nextBw }));
   };
 
   const isIR = sequence.type === 'FLAIR' || sequence.type === 'STIR';
@@ -124,24 +156,26 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
           </div>
         </div>
         <div className="metric-box">
-          <div className="metric-box-label">Vóxel (mm)</div>
-          <div className="metric-box-val" style={{ fontSize: 10.5 }}>
+          <div className="metric-box-label">ACQ Voxel (mm)</div>
+          <div className="metric-box-val" style={{ fontSize: 10 }} data-testid="metric-voxel">
             <span>
-              {metrics.voxelReadMm}×{metrics.voxelPhaseMm}×{metrics.voxelSliceMm}
+              {metrics.voxelReadMm.toFixed(2)}×{metrics.voxelPhaseMm.toFixed(2)}×{metrics.voxelSliceMm.toFixed(1)}
             </span>
           </div>
         </div>
         <div className="metric-box">
-          <div className="metric-box-label">Cobertura</div>
-          <div className="metric-box-val">
-            <span>{metrics.coverageMm} mm</span>
+          <div className="metric-box-label">ACQ Matriz M×P</div>
+          <div className="metric-box-val" style={{ fontSize: 10.5 }} data-testid="metric-matrix">
+            <span>
+              {p.matrixFreq}×{metrics.effectivePhaseMatrix}
+            </span>
           </div>
         </div>
         <div className="metric-box">
-          <div className="metric-box-label">WFS (Quím.)</div>
-          <div className="metric-box-val">
+          <div className="metric-box-label">WFS / BW</div>
+          <div className="metric-box-val" style={{ fontSize: 10.5 }}>
             <span>{metrics.wfsPixels} px</span>
-            <span style={{ fontSize: 9.5, color: '#64748b' }}>{metrics.wfsMm}mm</span>
+            <span style={{ fontSize: 9, color: '#64748b' }}>{p.bandwidthHzPx}Hz</span>
           </div>
         </div>
         <div className="metric-box">
@@ -237,6 +271,80 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               </button>
             </div>
 
+            {/* Philips-style ACQ Voxel Size Block (Drives Matrix Automatically) */}
+            <div
+              style={{
+                padding: '7px 8px',
+                borderRadius: 5,
+                background: '#0f1621',
+                border: '1px solid rgba(56, 189, 248, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+              onMouseEnter={() => setHoveredKey('acqVoxel')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: '#38bdf8' }}>
+                  ACQ Voxel MPS (Control Philips)
+                </span>
+                <button
+                  className={`btn-icon ${isoVoxelLock ? 'active' : ''}`}
+                  title={isoVoxelLock ? 'Desvincular M y P' : 'Vincular vóxel isotrópico en plano (M = P)'}
+                  onClick={() => setIsoVoxelLock((v) => !v)}
+                >
+                  {isoVoxelLock ? <Link2 size={12} /> : <Unlink2 size={12} />}
+                </button>
+              </div>
+              <div className="param-row">
+                <span className="param-label">
+                  ACQ Voxel M (Read) <span className="param-unit">(mm)</span>
+                </span>
+                <input
+                  type="number"
+                  className="input input-mono"
+                  min={0.35}
+                  max={3.5}
+                  step={0.05}
+                  value={metrics.voxelReadMm}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.35) setAcqVoxelRead(v);
+                  }}
+                  disabled={disabled}
+                  data-testid="param-acq-voxel-m"
+                />
+              </div>
+              <div className="param-row">
+                <span className="param-label">
+                  ACQ Voxel P (Phase) <span className="param-unit">(mm)</span>
+                </span>
+                <input
+                  type="number"
+                  className="input input-mono"
+                  min={0.35}
+                  max={3.5}
+                  step={0.05}
+                  value={metrics.voxelPhaseMm}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.35) setAcqVoxelPhase(v);
+                  }}
+                  disabled={disabled}
+                  data-testid="param-acq-voxel-p"
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8' }}>
+                <span className="mono">
+                  ACQ Matriz: <strong style={{ color: '#e2e8f0' }}>{p.matrixFreq} × {metrics.effectivePhaseMatrix}</strong>
+                </span>
+                <span className="mono">
+                  REC Voxel: {metrics.reconPixelMm.toFixed(2)} mm
+                </span>
+              </div>
+            </div>
+
             <div className="param-row">
               <span className="param-label">Modo adquisición</span>
               <select
@@ -247,7 +355,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 }
                 disabled={disabled || sequence.type === 'SURVEY'}
               >
-                <option value="2D">2D Multislice</option>
+                <option value="2D">2D Multislice (MS)</option>
                 <option value="3D">3D Volumétrico</option>
               </select>
             </div>
@@ -316,7 +424,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
             </div>
 
             <div className="param-row">
-              <span className="param-label">Número de cortes</span>
+              <span className="param-label">Número de cortes (Slices)</span>
               <input
                 type="number"
                 className="input input-mono"
@@ -387,6 +495,26 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
             </div>
 
             <div className="param-row">
+              <span className="param-label">Slice scan order</span>
+              <select
+                className="select"
+                value={p.sliceScanOrder}
+                onChange={(e) =>
+                  onUpdateParams((prev) => ({
+                    ...prev,
+                    sliceScanOrder: e.target.value as SequenceParams['sliceScanOrder'],
+                  }))
+                }
+                disabled={disabled || p.mode === '3D'}
+              >
+                <option value="INTERLEAVED">Interleaved (Intercalado)</option>
+                <option value="DEFAULT">Default</option>
+                <option value="ASCENDING">Ascendente</option>
+                <option value="DESCENDING">Descendente</option>
+              </select>
+            </div>
+
+            <div className="param-row">
               <span className="param-label">
                 Angulación RL (Sagital) <span className="param-unit">(°)</span>
               </span>
@@ -438,7 +566,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
             </div>
 
             <div className="param-row">
-              <span className="param-label">Dirección de Fase</span>
+              <span className="param-label">Fold-over Direction (Fase)</span>
               <select
                 className="select"
                 value={stack.phaseDirection}
@@ -497,7 +625,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
             </div>
 
             <div className="param-row">
-              <span className="param-label">Banda de saturación (Inferior)</span>
+              <span className="param-label">Banda REST (Saturación Inf.)</span>
               <button
                 className="btn"
                 style={{ padding: '3px 7px', fontSize: 10.5 }}
@@ -521,7 +649,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                   }))
                 }
               >
-                {stack.satBands.length > 0 ? 'Quitar Banda' : '+ Agregar REST'}
+                {stack.satBands.length > 0 ? 'Quitar REST' : '+ Agregar REST'}
               </button>
             </div>
           </>
@@ -618,7 +746,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               onMouseEnter={() => setHoveredKey('turboFactor')}
               onMouseLeave={() => setHoveredKey(null)}
             >
-              <span className="param-label">Turbo Factor (ETL)</span>
+              <span className="param-label">TSE Factor (ETL)</span>
               <input
                 type="number"
                 className="input input-mono"
@@ -634,23 +762,28 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
 
             <div className="param-row">
               <span className="param-label">
-                Echo Spacing <span className="param-unit">(ms)</span>
+                TSE es / shot <span className="param-unit">(ms)</span>
               </span>
-              <input
-                type="number"
-                className="input input-mono"
-                min={4}
-                max={25}
-                step={0.5}
-                value={p.echoSpacing}
-                onChange={(e) => onUpdateParams((prev) => ({ ...prev, echoSpacing: Number(e.target.value) || 10 }))}
-                disabled={disabled || !isTSE}
-              />
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <input
+                  type="number"
+                  className="input input-mono"
+                  min={4}
+                  max={25}
+                  step={0.5}
+                  value={p.echoSpacing}
+                  onChange={(e) => onUpdateParams((prev) => ({ ...prev, echoSpacing: Number(e.target.value) || 10 }))}
+                  disabled={disabled || !isTSE}
+                />
+                <span className="mono" style={{ fontSize: 10, color: '#94a3b8', whiteSpace: 'nowrap' }}>
+                  /{metrics.tseShotDurationMs}
+                </span>
+              </div>
             </div>
 
             <div className="param-row">
               <span className="param-label">
-                Refocusing Angle <span className="param-unit">(°)</span>
+                Refocusing Control <span className="param-unit">(°)</span>
               </span>
               <input
                 type="number"
@@ -661,6 +794,53 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 value={p.refocusingAngle}
                 onChange={(e) => onUpdateParams((prev) => ({ ...prev, refocusingAngle: Number(e.target.value) || 180 }))}
                 disabled={disabled || !isTSE}
+              />
+            </div>
+
+            <div className="param-row">
+              <span className="param-label">Profile Order (Espacio K)</span>
+              <select
+                className="select"
+                value={p.profileOrder}
+                onChange={(e) =>
+                  onUpdateParams((prev) => ({
+                    ...prev,
+                    profileOrder: e.target.value as SequenceParams['profileOrder'],
+                  }))
+                }
+                disabled={disabled}
+              >
+                <option value="LINEAR">Linear</option>
+                <option value="LOW_HIGH">Low-High (Céntrico)</option>
+                <option value="ASYMMETRIC">Asymmetric</option>
+              </select>
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('driveEquilibrium')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">DRIVE (Realce LCR en T2)</span>
+              <input
+                type="checkbox"
+                checked={p.driveEquilibrium}
+                onChange={(e) => onUpdateParams((prev) => ({ ...prev, driveEquilibrium: e.target.checked }))}
+                disabled={disabled || sequence.type !== 'T2_TSE'}
+              />
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('mtc')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">MTC (Transferencia Mag.)</span>
+              <input
+                type="checkbox"
+                checked={p.mtc}
+                onChange={(e) => onUpdateParams((prev) => ({ ...prev, mtc: e.target.checked }))}
+                disabled={disabled}
               />
             </div>
 
@@ -678,8 +858,8 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 <option value="SPIR">SPIR</option>
                 <option value="SPAIR">SPAIR</option>
                 <option value="STIR">STIR</option>
-                <option value="WATER_EXCITATION">Water Excitation</option>
-                <option value="DIXON">Dixon (Aprox. Agua)</option>
+                <option value="WATER_EXCITATION">ProSet (Water Excitation)</option>
+                <option value="DIXON">mDIXON (Aprox. Agua)</option>
               </select>
             </div>
           </>
@@ -689,19 +869,65 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
           <>
             <div
               className="param-row"
-              onMouseEnter={() => setHoveredKey('matrixFreq')}
+              onMouseEnter={() => setHoveredKey('acqVoxel')}
               onMouseLeave={() => setHoveredKey(null)}
             >
-              <span className="param-label">Matriz Frecuencia</span>
+              <span className="param-label">
+                ACQ Voxel M <span className="param-unit">(mm · Read)</span>
+              </span>
               <input
                 type="number"
                 className="input input-mono"
-                min={64}
-                max={512}
+                min={0.35}
+                max={3.5}
+                step={0.05}
+                value={metrics.voxelReadMm}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (Number.isFinite(v) && v >= 0.35) setAcqVoxelRead(v);
+                }}
+                disabled={disabled}
+              />
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('acqVoxel')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">
+                ACQ Voxel P <span className="param-unit">(mm · Phase)</span>
+              </span>
+              <input
+                type="number"
+                className="input input-mono"
+                min={0.35}
+                max={3.5}
+                step={0.05}
+                value={metrics.voxelPhaseMm}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (Number.isFinite(v) && v >= 0.35) setAcqVoxelPhase(v);
+                }}
+                disabled={disabled}
+              />
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('matrixFreq')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">ACQ Matriz Frecuencia (M)</span>
+              <input
+                type="number"
+                className="input input-mono"
+                min={48}
+                max={640}
                 step={16}
                 value={p.matrixFreq}
                 onChange={(e) =>
-                  onUpdateParams((prev) => ({ ...prev, matrixFreq: Math.max(64, Math.min(512, Number(e.target.value) || 256)) }))
+                  onUpdateParams((prev) => ({ ...prev, matrixFreq: Math.max(48, Math.min(640, Number(e.target.value) || 256)) }))
                 }
                 disabled={disabled}
                 data-testid="param-matrix-freq"
@@ -713,16 +939,16 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               onMouseEnter={() => setHoveredKey('matrixFreq')}
               onMouseLeave={() => setHoveredKey(null)}
             >
-              <span className="param-label">Matriz Fase</span>
+              <span className="param-label">ACQ Matriz Fase (P)</span>
               <input
                 type="number"
                 className="input input-mono"
-                min={64}
-                max={512}
+                min={48}
+                max={640}
                 step={16}
                 value={p.matrixPhase}
                 onChange={(e) =>
-                  onUpdateParams((prev) => ({ ...prev, matrixPhase: Math.max(64, Math.min(512, Number(e.target.value) || 224)) }))
+                  onUpdateParams((prev) => ({ ...prev, matrixPhase: Math.max(48, Math.min(640, Number(e.target.value) || 224)) }))
                 }
                 disabled={disabled}
                 data-testid="param-matrix-phase"
@@ -730,16 +956,21 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
             </div>
 
             <div className="param-row">
-              <span className="param-label">Matriz Reconstrucción</span>
+              <span className="param-label">
+                Recon Matrix <span className="param-unit">(REC {metrics.reconPixelMm}mm)</span>
+              </span>
               <select
                 className="select"
                 value={p.reconMatrix}
                 onChange={(e) => onUpdateParams((prev) => ({ ...prev, reconMatrix: Number(e.target.value) }))}
                 disabled={disabled}
               >
-                <option value={128}>128 × 128</option>
+                <option value={192}>192 × 192</option>
                 <option value={256}>256 × 256</option>
+                <option value={320}>320 × 320</option>
+                <option value={384}>384 × 384</option>
                 <option value={512}>512 × 512 (Zero-fill)</option>
+                <option value={768}>768 × 768 (Zero-fill)</option>
               </select>
             </div>
 
@@ -781,18 +1012,52 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               onMouseLeave={() => setHoveredKey(null)}
             >
               <span className="param-label">
+                WFS <span className="param-unit">(pix · Philips)</span>
+              </span>
+              <input
+                type="number"
+                className="input input-mono"
+                min={0.2}
+                max={6.0}
+                step={0.1}
+                value={metrics.wfsPixels}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (Number.isFinite(v) && v >= 0.2) setWfsPixels(v);
+                }}
+                disabled={disabled}
+                data-testid="param-wfs"
+              />
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('bandwidthHzPx')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">
                 Bandwidth <span className="param-unit">(Hz/px)</span>
               </span>
               <input
                 type="number"
                 className="input input-mono"
-                min={80}
+                min={60}
                 max={2000}
                 step={20}
                 value={p.bandwidthHzPx}
                 onChange={(e) =>
-                  onUpdateParams((prev) => ({ ...prev, bandwidthHzPx: Math.max(80, Number(e.target.value) || 220) }))
+                  onUpdateParams((prev) => ({ ...prev, bandwidthHzPx: Math.max(60, Number(e.target.value) || 220) }))
                 }
+                disabled={disabled}
+              />
+            </div>
+
+            <div className="param-row">
+              <span className="param-label">CLEAR (Uniformidad B1)</span>
+              <input
+                type="checkbox"
+                checked={p.clearHomogeneity}
+                onChange={(e) => onUpdateParams((prev) => ({ ...prev, clearHomogeneity: e.target.checked }))}
                 disabled={disabled}
               />
             </div>
@@ -806,7 +1071,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               onMouseEnter={() => setHoveredKey('senseFactor')}
               onMouseLeave={() => setHoveredKey(null)}
             >
-              <span className="param-label">SENSE (Aprox. educativa)</span>
+              <span className="param-label">SENSE P reduction (Aprox.)</span>
               <input
                 type="number"
                 className="input input-mono"
@@ -817,7 +1082,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 onChange={(e) =>
                   onUpdateParams((prev) => ({ ...prev, senseFactor: Math.max(1, Math.min(4, Number(e.target.value) || 1)) }))
                 }
-                disabled={disabled}
+                disabled={disabled || p.compressedSense}
               />
             </div>
 
@@ -828,6 +1093,25 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 checked={p.compressedSense}
                 onChange={(e) => onUpdateParams((prev) => ({ ...prev, compressedSense: e.target.checked }))}
                 disabled={disabled}
+              />
+            </div>
+
+            <div className="param-row">
+              <span className="param-label">CS-SENSE Reduction</span>
+              <input
+                type="number"
+                className="input input-mono"
+                min={1.2}
+                max={5.0}
+                step={0.2}
+                value={p.csSenseFactor}
+                onChange={(e) =>
+                  onUpdateParams((prev) => ({
+                    ...prev,
+                    csSenseFactor: Math.max(1.2, Math.min(5.0, Number(e.target.value) || 2.0)),
+                  }))
+                }
+                disabled={disabled || !p.compressedSense}
               />
             </div>
 
@@ -849,6 +1133,20 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                 }
                 disabled={disabled}
                 data-testid="param-nsa"
+              />
+            </div>
+
+            <div
+              className="param-row"
+              onMouseEnter={() => setHoveredKey('multiVane')}
+              onMouseLeave={() => setHoveredKey(null)}
+            >
+              <span className="param-label">MultiVane XD (Movimiento)</span>
+              <input
+                type="checkbox"
+                checked={p.multiVane}
+                onChange={(e) => onUpdateParams((prev) => ({ ...prev, multiVane: e.target.checked }))}
+                disabled={disabled}
               />
             </div>
           </>
@@ -962,10 +1260,10 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
           <>
             <div className="tooltip-card" style={{ borderColor: 'rgba(245, 158, 11, 0.45)' }}>
               <strong>Aviso de Seguridad Educativa</strong>
-              Todas las estimaciones de SAR y PNS son modelos simplificados con fines docentes. No tienen validez clínica ni reemplazan la consola real.
+              Todas las estimaciones de SAR, B1+rms y PNS son modelos simplificados con fines docentes. No tienen validez clínica ni reemplazan la consola real.
             </div>
             <div className="param-row">
-              <span className="param-label">Modo de Operación SAR</span>
+              <span className="param-label">Modo SAR</span>
               <select
                 className="select"
                 value={p.sarMode}
@@ -979,9 +1277,30 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               </select>
             </div>
             <div className="param-row">
+              <span className="param-label">Modo PNS (Gradientes)</span>
+              <select
+                className="select"
+                value={p.pnsMode}
+                onChange={(e) =>
+                  onUpdateParams((prev) => ({ ...prev, pnsMode: e.target.value as SequenceParams['pnsMode'] }))
+                }
+                disabled={disabled}
+              >
+                <option value="NORMAL">Normal (≤ 80%)</option>
+                <option value="MODERATE">Moderate (≤ 88%)</option>
+                <option value="HIGH">High (≤ 100%)</option>
+              </select>
+            </div>
+            <div className="param-row">
               <span className="param-label">SAR Estimado</span>
               <span className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>
                 {metrics.sarWkg.toFixed(2)} W/kg
+              </span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">B1+rms Estimado</span>
+              <span className="mono" style={{ textAlign: 'right', fontWeight: 600, color: '#38bdf8' }}>
+                {metrics.b1RmsUt.toFixed(2)} µT
               </span>
             </div>
             <div className="param-row">
@@ -1090,6 +1409,23 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
                   onUpdateParams((prev) => ({
                     ...prev,
                     artifacts: { ...prev.artifacts, fatSatFailure: Number(e.target.value) },
+                  }))
+                }
+                disabled={disabled || !p.artifacts.enabled}
+              />
+            </div>
+            <div className="param-row">
+              <span className="param-label">Multiplicador Ruido ({p.artifacts.noiseMultiplier.toFixed(1)}×)</span>
+              <input
+                type="range"
+                min={0}
+                max={2.5}
+                step={0.1}
+                value={p.artifacts.noiseMultiplier}
+                onChange={(e) =>
+                  onUpdateParams((prev) => ({
+                    ...prev,
+                    artifacts: { ...prev.artifacts, noiseMultiplier: Number(e.target.value) },
                   }))
                 }
                 disabled={disabled || !p.artifacts.enabled}

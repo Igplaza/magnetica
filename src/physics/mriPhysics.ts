@@ -242,6 +242,19 @@ export function computeTissueSignal(
     }
   }
 
+  // Philips DRIVE (Driven Equilibrium): accelerates longitudinal recovery of CSF on T2 TSE
+  if (params.driveEquilibrium && seqType === 'T2_TSE' && tissueId === TissueId.CSF) {
+    rawSignal = Math.min(1.0, rawSignal * 1.28);
+  }
+
+  // Magnetization Transfer Contrast (MTC): attenuates macromolecular parenchyma (WM/GM/Muscle)
+  if (
+    params.mtc &&
+    (tissueId === TissueId.WM || tissueId === TissueId.GM || tissueId === TissueId.MUSCLE)
+  ) {
+    rawSignal *= tissueId === TissueId.WM ? 0.78 : 0.85;
+  }
+
   // Fat suppression (SPIR, SPAIR, Water Excitation, Dixon Water-only)
   if (t.fatFraction > 0.2 && params.fatSuppression !== 'NONE' && seqType !== 'STIR') {
     const failure = params.artifacts.enabled ? params.artifacts.fatSatFailure / 100 : 0;
@@ -278,7 +291,7 @@ export function buildTissueSignalLUT(
 /**
  * Computes all real-time dynamic acquisition indicators, constraints, and warnings.
  * Explicitly models 2D, 3D, TSE (Turbo Factor), GRE, EPI (DWI), SENSE/Compressed SENSE,
- * NSA, Scan Percentage, Halfscan, Bandwidth, WFS, and educational SAR/PNS.
+ * NSA, Scan Percentage, Halfscan, Bandwidth, WFS, MultiVane, DRIVE, MTC, B1+rms, and SAR/PNS.
  */
 export function computeDynamicMetrics(
   seqType: SequenceType,
@@ -295,7 +308,9 @@ export function computeDynamicMetrics(
   const reconMat = Math.max(matFreq, params.reconMatrix);
   const scanPct = Math.max(0.5, Math.min(1.0, params.scanPercentage / 100));
   const halfscan = Math.max(0.6, Math.min(1.0, params.halfscan));
-  const sense = Math.max(1.0, params.senseFactor);
+  const effectiveAccel = params.compressedSense
+    ? Math.max(1.0, params.csSenseFactor || 2.0)
+    : Math.max(1.0, params.senseFactor);
   const nsa = Math.max(1, params.nsa);
   const bw = Math.max(50, params.bandwidthHzPx);
   const etl =
@@ -306,22 +321,24 @@ export function computeDynamicMetrics(
         : 1;
 
   // Spatial resolution & voxel volume
-  const effectivePhaseLines = Math.round(matPhase * scanPct);
+  const effectivePhaseLines = Math.max(16, Math.round(matPhase * scanPct));
   const voxelReadMm = fovRead / matFreq;
-  const voxelPhaseMm = fovPhase / Math.max(1, effectivePhaseLines);
+  const voxelPhaseMm = fovPhase / effectivePhaseLines;
   const voxelSliceMm = stack.sliceThickness;
   const voxelVolumeMm3 = voxelReadMm * voxelPhaseMm * voxelSliceMm;
   const reconPixelMm = Math.min(fovRead, fovPhase) / reconMat;
   const coverageMm = getStackCoverageMm(stack);
+  const tseShotDurationMs = etl > 1 ? Math.round(etl * params.echoSpacing) : 0;
 
-  // Minimum TE and TR constraints
-  const readoutDurationMs = (1000 / bw) * 0.5;
+  // Minimum TE and TR constraints (PNS mode affects gradient slew ceiling)
+  const pnsSpeedFactor = params.pnsMode === 'HIGH' ? 0.85 : params.pnsMode === 'MODERATE' ? 0.93 : 1.0;
+  const readoutDurationMs = (1000 / bw) * 0.5 * pnsSpeedFactor;
   const minTeMs =
     seqType === 'GRE_FFE' || seqType === 'T1_3D' || seqType === 'BSSFP' || seqType === 'SURVEY'
-      ? Math.max(1.8, Math.round((1.5 + readoutDurationMs) * 10) / 10)
+      ? Math.max(1.5, Math.round((1.4 + readoutDurationMs) * 10) / 10)
       : seqType === 'DWI' || seqType === 'ADC'
-        ? Math.max(55, Math.round(45 + params.epiFactor * 0.55))
-        : Math.max(6, Math.round(params.echoSpacing * (seqType === 'T1_SE' ? 1.0 : 1.5)));
+        ? Math.max(50, Math.round((42 + params.epiFactor * 0.55) * pnsSpeedFactor))
+        : Math.max(5.5, Math.round(params.echoSpacing * (seqType === 'T1_SE' ? 1.0 : 1.4) * pnsSpeedFactor));
 
   const perSliceTimeMs =
     seqType === 'FLAIR' || seqType === 'STIR'
@@ -332,7 +349,6 @@ export function computeDynamicMetrics(
           ? params.te + 3.5
           : params.te + etl * params.echoSpacing + 18;
 
-  // Multislice interleaving: 2D SE/TSE fits multiple slices inside one TR
   const minTrMs =
     params.mode === '3D' || seqType === 'T1_3D' || seqType === 'BSSFP'
       ? Math.round(perSliceTimeMs)
@@ -341,9 +357,10 @@ export function computeDynamicMetrics(
         : Math.round(Math.min(12000, perSliceTimeMs * Math.max(1, Math.ceil(stack.numSlices / 2.2))));
 
   // Acquisition time (seconds)
-  const oversamplingMult = 1 + (stack.foldOverSuppression ? Math.max(0.25, stack.oversamplingPercent / 100) : stack.oversamplingPercent / 100);
-  const compSenseBonus = params.compressedSense ? 0.85 : 1.0;
-  const effectivePeSteps = (effectivePhaseLines * oversamplingMult * halfscan * compSenseBonus) / sense;
+  const oversamplingMult =
+    1 + (stack.foldOverSuppression ? Math.max(0.25, stack.oversamplingPercent / 100) : stack.oversamplingPercent / 100);
+  const multiVaneMult = params.multiVane ? 1.35 : 1.0;
+  const effectivePeSteps = (effectivePhaseLines * oversamplingMult * halfscan * multiVaneMult) / effectiveAccel;
   const totalStacks = Math.max(1, params.stacks.length);
 
   let scanTimeSec = 0;
@@ -357,15 +374,11 @@ export function computeDynamicMetrics(
     const bFactorSteps = 1 + (numB - 1) * dirs;
     scanTimeSec = (params.tr / 1000) * Math.max(1, effectivePeSteps / etl) * nsa * bFactorSteps * totalStacks;
   } else {
-    // 2D multislice SE/TSE/FLAIR/STIR/GRE
     const packages = params.tr < minTrMs ? Math.ceil(minTrMs / Math.max(10, params.tr)) : 1;
     scanTimeSec = (params.tr / 1000) * (effectivePeSteps / etl) * nsa * packages * totalStacks;
   }
 
-  // Physiology gating overhead
-  if (params.respiratoryTrigger) {
-    scanTimeSec *= 1.65;
-  }
+  if (params.respiratoryTrigger) scanTimeSec *= 1.65;
   if (params.cardiacGating) {
     const rrSec = 60 / Math.max(40, params.heartRateBpm);
     scanTimeSec = Math.max(scanTimeSec, rrSec * (effectivePeSteps / etl) * nsa);
@@ -374,18 +387,23 @@ export function computeDynamicMetrics(
   scanTimeSec = Math.max(2, Math.round(scanTimeSec * 10) / 10);
 
   // Relative SNR model:
-  // SNR ~ B0 * V_voxel * sqrt(NSA * N_pe_eff * halfscan / (BW * SENSE_g))
-  // Normalized so standard 1.5T T2 axial (0.9x0.9x5mm, NSA=2, BW=220, SENSE=1) ~ 100
+  // SNR ~ B0 * V_voxel * sqrt(NSA * N_pe_eff * halfscan / (BW * R)) / g_factor
+  // Compressed SENSE has lower g-factor penalty than pure SENSE due to wavelet denoising regularization
   const b0Factor = scanner.fieldStrength === 3.0 ? 1.85 : 1.0;
-  const gFactorPenalty = sense > 1.0 ? 1 + 0.14 * (sense - 1) * (sense - 1) : 1.0;
+  const gFactorPenalty =
+    effectiveAccel > 1.0
+      ? params.compressedSense
+        ? 1 + 0.06 * (effectiveAccel - 1) ** 1.6
+        : 1 + 0.14 * (effectiveAccel - 1) ** 2
+      : 1.0;
   const rawSnr =
     b0Factor *
     voxelVolumeMm3 *
-    Math.sqrt((nsa * effectivePhaseLines * halfscan) / (bw * sense)) /
+    Math.sqrt((nsa * effectivePhaseLines * halfscan) / (bw * effectiveAccel)) /
     gFactorPenalty;
   const relativeSnr = Math.round(rawSnr * 16.5 * 10) / 10;
 
-  // Relative CNR (WM vs GM, and CSF vs GM)
+  // Relative CNR
   const lut = buildTissueSignalLUT(seqType, params, scanner.fieldStrength);
   const sigWm = lut[TissueId.WM];
   const sigGm = lut[TissueId.GM];
@@ -394,41 +412,50 @@ export function computeDynamicMetrics(
   const relativeCnrWmGm = Math.round((Math.abs(sigWm - sigGm) / noiseFloor) * 10) / 10;
   const relativeCnrCsfGm = Math.round((Math.abs(sigCsf - sigGm) / noiseFloor) * 10) / 10;
 
-  // Water-Fat Shift (Chemical Shift Type 1):
-  // delta_f = 3.5 ppm * gamma * B0 (~224 Hz at 1.5T, ~447 Hz at 3.0T)
+  // Water-Fat Shift (Chemical Shift Type 1)
   const fatWaterFreqHz = scanner.fieldStrength === 3.0 ? 447 : 224;
   const wfsPixels = Math.round((fatWaterFreqHz / bw) * 100) / 100;
   const wfsMm = Math.round(wfsPixels * voxelReadMm * 100) / 100;
 
-  // Educational SAR estimate (W/kg): scales with B0^2, FA^2, ETL, and inversely with TR
+  // Educational SAR (W/kg) & B1+rms (uT)
   const b0Sq = (scanner.fieldStrength / 1.5) ** 2;
   const faRatio = (params.flipAngle / 90) ** 2;
   const refocRatio = etl > 1 ? etl * (params.refocusingAngle / 180) ** 2 * 0.45 : 0.25;
   const irPenalty = seqType === 'FLAIR' || seqType === 'STIR' ? 1.35 : 1.0;
   const fatSatPenalty = params.fatSuppression !== 'NONE' ? 1.18 : 1.0;
+  const mtcPenalty = params.mtc ? 1.25 : 1.0;
   const trDuty = Math.min(3.5, 1000 / Math.max(10, params.tr));
   const sarWkg =
     Math.round(
       Math.min(
         4.8,
-        0.18 * b0Sq * (faRatio + refocRatio) * irPenalty * fatSatPenalty * Math.sqrt(trDuty) * (stack.numSlices / 20)
+        0.18 *
+          b0Sq *
+          (faRatio + refocRatio) *
+          irPenalty *
+          fatSatPenalty *
+          mtcPenalty *
+          Math.sqrt(trDuty) *
+          (stack.numSlices / 20)
       ) * 100
     ) / 100;
+  const b1RmsUt = Math.round(Math.sqrt(Math.max(0.05, sarWkg) / b0Sq) * 2.15 * 100) / 100;
 
-  // Educational PNS estimate (%)
+  // Educational PNS (%)
+  const pnsCap = params.pnsMode === 'HIGH' ? 100 : params.pnsMode === 'MODERATE' ? 88 : 80;
   const pnsPercent = Math.round(
-    Math.min(100, 18 + (bw / 600) * 28 + (seqType === 'DWI' ? 32 : 0) + (params.tr < 20 ? 18 : 0))
+    Math.min(pnsCap, 18 + (bw / 600) * 28 + (seqType === 'DWI' ? 32 : 0) + (params.tr < 20 ? 18 : 0))
   );
 
-  // Aliasing risk: head width is ~160mm RL, ~195mm AP
   const anatomyExtentPhase = stack.phaseDirection === 'AP' ? 195 : 165;
   const effectivePhaseFov = fovPhase * (1 + (stack.foldOverSuppression ? 0.3 : stack.oversamplingPercent / 100));
   const aliasingRisk = effectivePhaseFov < anatomyExtentPhase - 5;
 
-  // Cross-talk risk: 2D multislice with gap < 10% of slice thickness
-  const crossTalkRisk = params.mode === '2D' && stack.numSlices > 1 && stack.gap < stack.sliceThickness * 0.1;
+  // Interleaved slice order mitigates cross-talk even at smaller gaps
+  const crossTalkThreshold = params.sliceScanOrder === 'INTERLEAVED' ? 0.03 : 0.1;
+  const crossTalkRisk =
+    params.mode === '2D' && stack.numSlices > 1 && stack.gap < stack.sliceThickness * crossTalkThreshold;
 
-  // Warnings & constraints
   if (params.te < minTeMs) {
     warnings.push({
       severity: 'error',
@@ -440,7 +467,7 @@ export function computeDynamicMetrics(
     warnings.push({
       severity: 'warning',
       code: 'TR_MULTI_PACKAGE',
-      message: `TR (${params.tr} ms) < TR mínimo (${minTrMs} ms) para ${stack.numSlices} cortes: requiere concatenación (aumenta tiempo).`,
+      message: `TR (${params.tr} ms) < TR mínimo (${minTrMs} ms) para ${stack.numSlices} cortes: requiere paquetes múltiples (aumenta tiempo).`,
     });
   }
   if (aliasingRisk) {
@@ -454,14 +481,14 @@ export function computeDynamicMetrics(
     warnings.push({
       severity: 'info',
       code: 'CROSSTALK_RISK',
-      message: `GAP (${stack.gap} mm) < 10% del espesor (${stack.sliceThickness} mm): riesgo de Cross-talk entre cortes adyacentes.`,
+      message: `GAP (${stack.gap} mm) muy reducido: riesgo de Cross-talk. Aumente GAP o use Slice scan order: Interleaved.`,
     });
   }
   if (wfsPixels > 2.5) {
     warnings.push({
       severity: 'warning',
       code: 'HIGH_WFS',
-      message: `Water-Fat Shift elevado (${wfsPixels} px / ${wfsMm} mm). Aumente el Bandwidth (Hz/px) para reducir artefacto de desplazamiento químico.`,
+      message: `Water-Fat Shift elevado (${wfsPixels} px / ${wfsMm} mm). Reduzca WFS o aumente Bandwidth (Hz/px).`,
     });
   }
   const sarLimit =
@@ -473,11 +500,11 @@ export function computeDynamicMetrics(
       message: `SAR estimado (${sarWkg} W/kg) supera el límite educativo del modo ${params.sarMode} (${sarLimit} W/kg). Reduzca Turbo Factor, Flip/Refocusing Angle o aumente TR.`,
     });
   }
-  if (relativeSnr < 25) {
+  if (relativeSnr < 32) {
     warnings.push({
       severity: 'warning',
       code: 'LOW_SNR',
-      message: `SNR relativo bajo (${relativeSnr}). Considere aumentar NSA, espesor de corte o reducir matriz/SENSE.`,
+      message: `SNR relativo bajo (${relativeSnr}): ruido visible elevado por tamaño de vóxel pequeño o baja señal. Aumente vóxel, espesor o NSA.`,
     });
   }
 
@@ -485,6 +512,8 @@ export function computeDynamicMetrics(
     scanTimeSec,
     minTrMs,
     minTeMs,
+    tseShotDurationMs,
+    effectivePhaseMatrix: effectivePhaseLines,
     relativeSnr,
     relativeCnrWmGm,
     relativeCnrCsfGm,
@@ -497,6 +526,7 @@ export function computeDynamicMetrics(
     wfsPixels,
     wfsMm,
     sarWkg,
+    b1RmsUt,
     pnsPercent,
     aliasingRisk,
     crossTalkRisk,

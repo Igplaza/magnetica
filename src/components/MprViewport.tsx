@@ -45,7 +45,7 @@ type DragMode =
   | 'WL';
 
 const VIEW_FOV_MM = 250;
-const SLICE_RENDER_DIM = 176;
+const SLICE_RENDER_DIM = 240;
 
 export const MprViewport: React.FC<MprViewportProps> = ({
   plane,

@@ -128,6 +128,7 @@ export interface SequenceParams {
   stacks: StackGeometry[];
   activeStackIndex: number;
   linkedGeometryFromId?: string;
+  sliceScanOrder: 'DEFAULT' | 'INTERLEAVED' | 'ASCENDING' | 'DESCENDING';
 
   // Contrast
   tr: number; // ms
@@ -138,19 +139,25 @@ export interface SequenceParams {
   echoSpacing: number; // ms
   refocusingAngle: number; // degrees (TSE)
   fatSuppression: FatSuppressionType;
+  profileOrder: 'LINEAR' | 'LOW_HIGH' | 'ASYMMETRIC';
+  driveEquilibrium: boolean; // Philips DRIVE (boosts CSF on T2 TSE)
+  mtc: boolean; // Magnetization Transfer Contrast
 
   // Resolution
   matrixFreq: number; // e.g., 256
   matrixPhase: number; // e.g., 256
-  reconMatrix: number; // e.g., 256 or 512 (zero-filling)
+  reconMatrix: number; // e.g., 256, 320, 512 (zero-filling)
   scanPercentage: number; // 50..100%
   halfscan: number; // 0.6..1.0 (Partial Fourier)
   bandwidthHzPx: number; // Hz/pixel
+  clearHomogeneity: boolean; // Philips CLEAR B1 uniformity correction
 
-  // Acceleration
+  // Acceleration & Motion
   senseFactor: number; // 1.0..4.0
   compressedSense: boolean;
+  csSenseFactor: number; // 1.0..5.0
   nsa: number; // 1..8
+  multiVane: boolean; // Philips MultiVane XD motion reduction
 
   // Diffusion
   bValues: number[]; // e.g., [0, 1000]
@@ -167,6 +174,7 @@ export interface SequenceParams {
 
   // Safety
   sarMode: 'NORMAL' | 'FIRST_LEVEL';
+  pnsMode: 'NORMAL' | 'MODERATE' | 'HIGH';
 
   // Artifacts
   artifacts: ArtifactConfig;
@@ -186,6 +194,8 @@ export interface DynamicMetrics {
   scanTimeSec: number;
   minTrMs: number;
   minTeMs: number;
+  tseShotDurationMs: number;
+  effectivePhaseMatrix: number;
   relativeSnr: number; // Normalized to 100 baseline
   relativeCnrWmGm: number;
   relativeCnrCsfGm: number;
@@ -198,6 +208,7 @@ export interface DynamicMetrics {
   wfsPixels: number;
   wfsMm: number;
   sarWkg: number; // Educational estimate only
+  b1RmsUt: number; // Educational B1+rms estimate in uT
   pnsPercent: number; // Educational estimate only
   aliasingRisk: boolean;
   crossTalkRisk: boolean;

@@ -405,9 +405,9 @@ export function applyMriArtifacts(
     img = wrapped;
   }
 
-  // 4. Motion / Ghosting along Phase axis (vertical/row)
+  // 4. Motion / Ghosting along Phase axis (MultiVane reduces motion ghosting by 75%)
   if (art.enabled && art.motionLevel > 0) {
-    const m = art.motionLevel / 100;
+    const m = (art.motionLevel / 100) * (params.multiVane ? 0.25 : 1.0);
     const ghosted = new Float32Array(img);
     const shifts = [-18, -9, 9, 18];
     const weights = [0.16 * m, 0.28 * m, 0.28 * m, 0.16 * m];
@@ -431,7 +431,6 @@ export function applyMriArtifacts(
       const warped = new Float32Array(img.length);
       for (let r = 0; r < height; r++) {
         for (let c = 0; c < width; c++) {
-          // Localized distortion near anterior sinus region (upper-center of axial)
           const dy = (r - height * 0.3) / (height * 0.25);
           const dx = (c - width * 0.5) / (width * 0.25);
           const gauss = Math.exp(-(dx * dx + dy * dy));
@@ -444,9 +443,9 @@ export function applyMriArtifacts(
     }
   }
 
-  // 6. B0/B1 inhomogeneity shading
+  // 6. B0/B1 inhomogeneity shading (Philips CLEAR reduces B1 shading by 70%)
   if (art.enabled && art.b0Inhomogeneity > 0) {
-    const strength = (art.b0Inhomogeneity / 100) * 0.45;
+    const strength = (art.b0Inhomogeneity / 100) * 0.45 * (params.clearHomogeneity ? 0.3 : 1.0);
     for (let r = 0; r < height; r++) {
       const ny = (r / height) * 2 - 1;
       for (let c = 0; c < width; c++) {
@@ -508,17 +507,22 @@ export function applyMriArtifacts(
     for (let r = 0; r < height; r++) {
       const centerBand = Math.exp(-Math.pow((r - height / 2) / (height * 0.14), 2));
       for (let c = 0; c < width; c++) {
-        img[r * width + c] += gaussianRand(rng) * 38 * sLevel * centerBand * params.senseFactor;
+        img[r * width + c] += gaussianRand(rng) * 48 * sLevel * centerBand * params.senseFactor;
       }
     }
   }
 
-  // 11. SNR-linked Gaussian/Rician noise (always responds to SNR!)
-  const noiseMult = art.enabled ? art.noiseMultiplier : 0.85;
-  const sigma = (260 / Math.max(8, metrics.relativeSnr)) * 0.9 * noiseMult;
-  for (let i = 0; i < img.length; i++) {
-    const noisy = img[i] + gaussianRand(rng) * sigma;
-    img[i] = Math.max(0, noisy);
+  // 11. Authentic Rician Magnitude Noise strongly coupled to physical SNR (matrix / voxel / NSA / BW / SENSE)
+  // At SNR=75 -> subtle clinical grain (sigma ~15); at SNR=20 (small voxel/high matrix) -> strong visible noise (sigma ~68)
+  const noiseMult = art.enabled ? art.noiseMultiplier : Math.min(0.85, art.noiseMultiplier);
+  if (noiseMult > 0) {
+    const sigma = Math.min(185, (1150 / Math.max(5, metrics.relativeSnr)) * noiseMult);
+    for (let i = 0; i < img.length; i++) {
+      const nRe = gaussianRand(rng) * sigma;
+      const nIm = gaussianRand(rng) * sigma;
+      // Rician magnitude: sqrt((S + nRe)^2 + nIm^2) -> realistic positive noise floor in air + Gaussian in tissue
+      img[i] = Math.hypot(img[i] + nRe, nIm);
+    }
   }
 
   return img;
@@ -526,6 +530,8 @@ export function applyMriArtifacts(
 
 /**
  * Acquires a single slice strictly on the planned 3D Stack geometry (zero hidden auto-corrections).
+ * Samples at the true acquisition resolution (matrixFreq x effectivePhaseMatrix) so changing voxel size
+ * or matrix visibly changes BOTH spatial sharpness AND Rician SNR noise!
  */
 export function acquireSingleSlice(
   volume: VolumeData,
@@ -540,11 +546,14 @@ export function acquireSingleSlice(
 ): AcquiredSlice {
   const { u, v, n } = getStackBasis(stack);
   const centerMm = getSliceCenter(stack, sliceIndex);
-  // Display resolution capped cleanly at 192x192 for crisp real-time rendering while reflecting matrix/FOV blur
-  const reconDim = Math.min(192, Math.max(96, Math.round(Math.min(params.matrixFreq, params.matrixPhase) * 0.75)));
+
+  // True acquisition grid (clamped to [48..288] for crisp real-time performance)
+  const acqW = Math.min(288, Math.max(48, Math.round(params.matrixFreq)));
+  const acqH = Math.min(288, Math.max(48, Math.round(metrics.effectivePhaseMatrix)));
+  const displayDim = Math.min(288, Math.max(192, Math.max(acqW, acqH)));
   const lut = buildTissueSignalLUT(seqType, params, scanner.fieldStrength, bValueOverride);
 
-  const raw = reconstructSliceFromVolume(
+  const rawAcq = reconstructSliceFromVolume(
     volume,
     centerMm,
     u,
@@ -553,18 +562,24 @@ export function acquireSingleSlice(
     stack.fovRead,
     stack.fovPhase,
     stack.sliceThickness,
-    reconDim,
-    reconDim,
+    acqW,
+    acqH,
     lut,
     patient.position,
     patient.isocenterOffsetMm,
     stack.satBands
   );
 
+  // Upsample/zero-fill to displayDim if acquired at coarse/anisotropic matrix so blur/anisotropy is authentic
+  const rawDisplay =
+    acqW === displayDim && acqH === displayDim
+      ? rawAcq
+      : resampleToSquare(rawAcq, acqW, acqH, displayDim);
+
   const finalData = applyMriArtifacts(
-    raw,
-    reconDim,
-    reconDim,
+    rawDisplay,
+    displayDim,
+    displayDim,
     volume,
     stack,
     sliceIndex,
@@ -580,8 +595,8 @@ export function acquireSingleSlice(
 
   return {
     index: sliceIndex,
-    width: reconDim,
-    height: reconDim,
+    width: displayDim,
+    height: displayDim,
     data: finalData,
     centerMm,
     sliceLocationMm,
