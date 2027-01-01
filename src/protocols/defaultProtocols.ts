@@ -945,7 +945,7 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 200, fovPhase: 200, phaseDirection: 'RL', center: { x: 10, y: 3, z: -65 } })],
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 200, fovPhase: 200, phaseDirection: 'RL', foldOverSuppression: true, oversamplingPercent: 50, center: { x: 10, y: 3, z: -65 } })],
           matrixFreq: 320,
           matrixPhase: 288,
           nsa: 2,
@@ -956,7 +956,7 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
         type: 'T2_TSE',
         params: {
           ...createDefaultSequenceParams('T2_TSE', 'CORONAL', field),
-          stacks: [createStack('CORONAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 210, phaseDirection: 'RL', center: { x: 10, y: 3, z: -60 } })],
+          stacks: [createStack('CORONAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 210, phaseDirection: 'RL', foldOverSuppression: true, oversamplingPercent: 50, center: { x: 10, y: 3, z: -60 } })],
         },
       },
       {
@@ -964,7 +964,10 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
         type: 'STIR',
         params: {
           ...createDefaultSequenceParams('STIR', 'CORONAL', field),
-          stacks: [createStack('CORONAL', { numSlices: 24, sliceThickness: 5.0, gap: 0.5, fovRead: 360, fovPhase: 280, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
+          tr: field === 3.0 ? 5200 : 4500,
+          turboFactor: field === 3.0 ? 10 : 12,
+          refocusingAngle: field === 3.0 ? 115 : 160,
+          stacks: [createStack('CORONAL', { numSlices: 22, sliceThickness: 5.0, gap: 0.5, fovRead: 360, fovPhase: 280, phaseDirection: 'RL', center: { x: 0, y: 0, z: 0 } })],
         },
       },
       {
@@ -981,7 +984,7 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
         type: 'DWI',
         params: {
           ...createDefaultSequenceParams('DWI', 'AXIAL', field),
-          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 210, fovPhase: 210, phaseDirection: 'AP', center: { x: 10, y: 3, z: -65 } })],
+          stacks: [createStack('AXIAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.0, fovRead: 210, fovPhase: 210, phaseDirection: 'AP', foldOverSuppression: true, oversamplingPercent: 30, center: { x: 10, y: 3, z: -65 } })],
           bValues: [0, 1000, 2000],
         },
       },

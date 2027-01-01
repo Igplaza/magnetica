@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   Copy,
@@ -11,10 +12,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  PathologyCase,
   ProtocolTemplate,
   ScannerConfig,
   SequenceItem,
   SequenceType,
+  VolumeData,
 } from '../types/mri';
 import { computeDynamicMetrics, formatDuration } from '../physics/mriPhysics';
 
@@ -22,7 +25,8 @@ interface ProtocolSidebarProps {
   protocols: ProtocolTemplate[];
   activeProtocolId: string;
   onSelectProtocol: (id: string) => void;
-  onRestoreProtocols: () => void;
+  onResetCurrentProtocol: () => void;
+  onResetAllToZero: () => void;
   onImportProtocolJson: (jsonText: string) => void;
   sequences: SequenceItem[];
   selectedSeqId: string | null;
@@ -33,7 +37,11 @@ interface ProtocolSidebarProps {
   onMoveSeq: (id: string, dir: -1 | 1) => void;
   onCopyGeometryFromSelected: (targetId: string) => void;
   scanner: ScannerConfig;
+  volume: VolumeData;
   isScanning: boolean;
+  pathologyEnabled: boolean;
+  availablePathology: PathologyCase | null;
+  onTogglePathology: () => void;
 }
 
 const ADDABLE_SEQUENCES: { type: SequenceType; label: string }[] = [
@@ -58,7 +66,8 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
   protocols,
   activeProtocolId,
   onSelectProtocol,
-  onRestoreProtocols,
+  onResetCurrentProtocol,
+  onResetAllToZero,
   onImportProtocolJson,
   sequences,
   selectedSeqId,
@@ -69,11 +78,15 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
   onMoveSeq,
   onCopyGeometryFromSelected,
   scanner,
+  volume,
   isScanning,
+  pathologyEnabled,
+  availablePathology,
+  onTogglePathology,
 }) => {
   const [newSeqType, setNewSeqType] = useState<SequenceType>('T2_TSE');
 
-  const durations = sequences.map((s) => computeDynamicMetrics(s.type, s.params, scanner).scanTimeSec);
+  const durations = sequences.map((s) => computeDynamicMetrics(s.type, s.params, scanner, volume).scanTimeSec);
   const totalSec = durations.reduce((acc, d) => acc + d, 0);
 
   const handleExportProtocol = () => {
@@ -115,8 +128,8 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
         </span>
       </div>
 
-      {/* Protocol selector */}
-      <div style={{ padding: 8, borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {/* Protocol selector + Reset & Pathology Controls */}
+      <div style={{ padding: 7, borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 5 }}>
         <select
           className="select"
           value={activeProtocolId}
@@ -131,12 +144,12 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
           ))}
         </select>
 
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5 }} onClick={handleExportProtocol} title="Exportar ExamCard JSON">
-            <Download size={12} /> Exportar
+        <div style={{ display: 'flex', gap: 3 }}>
+          <button className="btn" style={{ flex: 1, padding: '3px 4px', fontSize: 10 }} onClick={handleExportProtocol} title="Exportar ExamCard JSON">
+            <Download size={11} /> Exp
           </button>
-          <label className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5, cursor: 'pointer' }} title="Importar ExamCard JSON">
-            <FolderOpen size={12} /> Importar
+          <label className="btn" style={{ flex: 1, padding: '3px 4px', fontSize: 10, cursor: 'pointer' }} title="Importar ExamCard JSON">
+            <FolderOpen size={11} /> Imp
             <input
               type="file"
               accept=".json"
@@ -151,10 +164,83 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
               }}
             />
           </label>
-          <button className="btn" style={{ padding: '3px 6px', fontSize: 10.5 }} onClick={onRestoreProtocols} title="Restaurar ExamCard por defecto">
-            <RotateCcw size={12} />
+          <button
+            className="btn"
+            style={{ flex: 1, padding: '3px 4px', fontSize: 10 }}
+            disabled={isScanning}
+            onClick={onResetCurrentProtocol}
+            title="Restablecer todas las secuencias y parámetros del protocolo actual a fábrica"
+            data-testid="reset-protocol-btn"
+          >
+            <RotateCcw size={11} /> Proto
+          </button>
+          <button
+            className="btn"
+            style={{
+              padding: '3px 5px',
+              fontSize: 10,
+              borderColor: 'rgba(239, 68, 68, 0.5)',
+              color: '#fca5a5',
+              background: 'rgba(153, 27, 27, 0.22)',
+            }}
+            disabled={isScanning}
+            onClick={onResetAllToZero}
+            title="Volver a situación cero: borra todas las series adquiridas, referencias y restablece el simulador"
+            data-testid="reset-all-btn"
+          >
+            Reset 0
           </button>
         </div>
+
+        {/* Educational Clinical Pathology Case Toggle */}
+        {availablePathology && (
+          <div
+            style={{
+              padding: '5px 7px',
+              borderRadius: 4,
+              background: pathologyEnabled ? 'rgba(225, 29, 72, 0.14)' : '#12161c',
+              border: `1px solid ${pathologyEnabled ? 'rgba(244, 63, 94, 0.55)' : 'var(--border-subtle)'}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 3,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+              <span
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: pathologyEnabled ? '#fb7185' : '#9aa5b4',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <Activity size={11} />
+                {pathologyEnabled ? availablePathology.shortLabel : 'Caso Patológico (Edu)'}
+              </span>
+              <button
+                className={`btn ${pathologyEnabled ? 'btn-danger' : ''}`}
+                style={{ padding: '1px 6px', fontSize: 9.5, flexShrink: 0 }}
+                onClick={onTogglePathology}
+                disabled={isScanning}
+                data-testid="toggle-pathology-btn"
+                title={availablePathology.clinicalHint}
+              >
+                {pathologyEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            {pathologyEnabled && (
+              <div style={{ fontSize: 9.5, color: '#fecdd3', lineHeight: 1.3 }}>
+                {availablePathology.clinicalHint}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Sequence Queue (Philips ExamCard List) */}

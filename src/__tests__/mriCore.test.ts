@@ -172,7 +172,7 @@ describe('MAGNETICA Core Verification Suite', () => {
       maxErr = Math.max(maxErr, Math.abs(rec[i] - img[i]));
     }
     expect(maxErr).toBeLessThan(1e-2);
-    expect(buildTissueSignalLUT('T1_SE', createDefaultSequenceParams('T1_SE'), 1.5).length).toBe(16);
+    expect(buildTissueSignalLUT('T1_SE', createDefaultSequenceParams('T1_SE'), 1.5).length).toBe(19);
   });
 
   it('verifies STIR fat/marrow suppression vs T2, THRIVE/LAVA dynamic phases, and mDIXON separation', () => {
@@ -239,6 +239,100 @@ describe('MAGNETICA Core Verification Suite', () => {
       expect(ids.has(TissueId.MARROW)).toBe(true);
       expect(ids.has(TissueId.FAT)).toBe(true);
       expect(ids.has(TissueId.CSF)).toBe(true);
+    }
+  });
+
+  it('verifies dynamic anatomy-aware FOV aliasing and educational pathology tissue physics', async () => {
+    const { generateKneeVolume } = await import('../anatomy/mskVolumes');
+    const { getPathologyCaseForVolume } = await import('../anatomy/pathologies');
+    const scanner = createScannerConfig(1.5);
+    const kneeVol = generateKneeVolume();
+
+    // Knee with 160 mm phase FOV should NOT emit false brain-sized aliasing warning
+    const kneeParamsOk = createDefaultSequenceParams('PD_FS', 'SAGITTAL', 1.5);
+    kneeParamsOk.stacks[0].fovPhase = 160;
+    kneeParamsOk.stacks[0].foldOverSuppression = false;
+    kneeParamsOk.stacks[0].oversamplingPercent = 0;
+    const mOk = computeDynamicMetrics('PD_FS', kneeParamsOk, scanner, kneeVol);
+    expect(mOk.aliasingRisk).toBe(false);
+
+    // Knee with tiny 90 mm phase FOV and no oversampling MUST warn aliasing
+    const kneeParamsSmall = structuredClone(kneeParamsOk);
+    kneeParamsSmall.stacks[0].fovPhase = 90;
+    const mSmall = computeDynamicMetrics('PD_FS', kneeParamsSmall, scanner, kneeVol);
+    expect(mSmall.aliasingRisk).toBe(true);
+
+    // Pathology physics: Stroke/Edema bright on DWI b=1000 & STIR
+    const dwiParams = createDefaultSequenceParams('DWI', 'AXIAL', 1.5);
+    expect(computeTissueSignal(TissueId.PATH_EDEMA_STROKE, 'DWI', dwiParams, 1.5, 1000)).toBeGreaterThan(
+      computeTissueSignal(TissueId.WM, 'DWI', dwiParams, 1.5, 1000) * 1.8
+    );
+    const stirParams = createDefaultSequenceParams('STIR', 'SAGITTAL', 1.5);
+    expect(computeTissueSignal(TissueId.PATH_EDEMA_STROKE, 'STIR', stirParams, 1.5)).toBeGreaterThan(
+      computeTissueSignal(TissueId.MARROW, 'STIR', stirParams, 1.5) * 3.0
+    );
+
+    // Hypervascular HCC lesion: bright on THRIVE Arterial, washes out darker than liver on Portal Venous
+    const thriveArt = { ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', 1.5), contrastPhase: 'ARTERIAL' as const };
+    const thrivePv = { ...createDefaultSequenceParams('THRIVE_LAVA', 'AXIAL', 1.5), contrastPhase: 'PORTAL_VENOUS' as const };
+    expect(computeTissueSignal(TissueId.PATH_HYPERVASCULAR, 'THRIVE_LAVA', thriveArt, 1.5)).toBeGreaterThan(
+      computeTissueSignal(TissueId.LIVER, 'THRIVE_LAVA', thriveArt, 1.5) * 1.4
+    );
+    expect(computeTissueSignal(TissueId.PATH_HYPERVASCULAR, 'THRIVE_LAVA', thrivePv, 1.5)).toBeLessThan(
+      computeTissueSignal(TissueId.LIVER, 'THRIVE_LAVA', thrivePv, 1.5) * 0.9
+    );
+
+    // Prostate PI-RADS focus: hypointense vs PZ on T2, restricted bright on DWI b=1000
+    const t2Params = createDefaultSequenceParams('T2_TSE', 'AXIAL', 3.0);
+    expect(computeTissueSignal(TissueId.PATH_PROSTATE_PIRADS, 'T2_TSE', t2Params, 3.0)).toBeLessThan(
+      computeTissueSignal(TissueId.PROSTATE_PZ, 'T2_TSE', t2Params, 3.0) * 0.75
+    );
+    expect(computeTissueSignal(TissueId.PATH_PROSTATE_PIRADS, 'DWI', dwiParams, 3.0, 1000)).toBeGreaterThan(
+      computeTissueSignal(TissueId.PROSTATE_PZ, 'DWI', dwiParams, 3.0, 1000) * 1.6
+    );
+
+    // Pathology catalog exists for all bundled anatomies
+    for (const id of [
+      'magnetica-real-brain-chris-v1',
+      'magnetica-real-cspine-full-v2',
+      'magnetica-real-lspine-full-v1',
+      'magnetica-real-shoulder-v1',
+      'magnetica-msk-elbow-v1',
+      'magnetica-msk-wrist-v1',
+      'magnetica-msk-hand-v1',
+      'magnetica-real-abdomen-v1',
+      'magnetica-real-pelvis-full-v2',
+      'magnetica-msk-knee-v1',
+      'magnetica-msk-ankle-v1',
+      'magnetica-msk-foot-v1',
+    ]) {
+      expect(getPathologyCaseForVolume(id)).not.toBeNull();
+    }
+
+    // Every default sequence across all 13 clinical protocols must have 0 blocking errors (so Auto Cola acquires 100%)
+    const protos = await import('../protocols/defaultProtocols');
+    const allProtos = [
+      protos.createBrainProtocol(1.5),
+      protos.createBrainProtocol(3.0),
+      protos.createCervicalSpineProtocol(1.5),
+      protos.createLumbarSpineProtocol(1.5),
+      protos.createShoulderProtocol(1.5),
+      protos.createElbowProtocol(1.5),
+      protos.createWristProtocol(1.5),
+      protos.createHandProtocol(1.5),
+      protos.createAbdomenProtocol(1.5),
+      protos.createProstateProtocol(3.0),
+      protos.createKneeProtocol(1.5),
+      protos.createAnkleProtocol(1.5),
+      protos.createFootProtocol(1.5),
+    ];
+    for (const p of allProtos) {
+      const sc = createScannerConfig(p.fieldStrength);
+      for (const s of p.sequences) {
+        const m = computeDynamicMetrics(s.type, s.params, sc);
+        const blocking = m.warnings.filter((w) => w.severity === 'error');
+        expect(blocking, `${p.name} :: ${s.name}`).toEqual([]);
+      }
     }
   });
 });

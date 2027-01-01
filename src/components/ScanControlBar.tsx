@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, RotateCw, Square } from 'lucide-react';
+import { FastForward, FileText, Pause, Play, RotateCw, Square } from 'lucide-react';
 import type { ScanSpeed } from '../types/mri';
 import { formatDuration } from '../physics/mriPhysics';
 
@@ -12,10 +12,14 @@ interface ScanControlBarProps {
   speed: ScanSpeed;
   onSpeedChange: (speed: ScanSpeed) => void;
   onStartScan: () => void;
+  onRunAllPending: () => void;
   onTogglePause: () => void;
   onStopScan: () => void;
   onRepeatSelected: () => void;
+  onExportReport: () => void;
   canStart: boolean;
+  pendingCount: number;
+  acquiredCount: number;
   hasBlockingError: boolean;
   selectedSeqName: string;
 }
@@ -38,10 +42,14 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
   speed,
   onSpeedChange,
   onStartScan,
+  onRunAllPending,
   onTogglePause,
   onStopScan,
   onRepeatSelected,
+  onExportReport,
   canStart,
+  pendingCount,
+  acquiredCount,
   hasBlockingError,
   selectedSeqName,
 }) => {
@@ -55,8 +63,18 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
           data-testid="start-scan-btn"
           title={hasBlockingError ? 'Corrija errores críticos en parámetros antes de adquirir' : 'Iniciar adquisición de secuencia seleccionada'}
         >
-          <Play size={14} />
+          <Play size={13} />
           Start Scan
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={isScanning || pendingCount === 0}
+          onClick={onRunAllPending}
+          data-testid="run-all-btn"
+          title={`Ejecutar automáticamente las ${pendingCount} secuencias pendientes del ExamCard`}
+        >
+          <FastForward size={13} />
+          Auto Cola ({pendingCount})
         </button>
         <button
           className="btn"
@@ -64,7 +82,7 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
           onClick={onTogglePause}
           data-testid="pause-scan-btn"
         >
-          <Pause size={14} />
+          <Pause size={13} />
           {isPaused ? 'Reanudar' : 'Pause'}
         </button>
         <button
@@ -73,7 +91,7 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
           onClick={onStopScan}
           data-testid="stop-scan-btn"
         >
-          <Square size={13} />
+          <Square size={12} />
           Stop
         </button>
         <button
@@ -83,18 +101,18 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
           title="Duplicar y preparar repetición de la secuencia seleccionada"
           data-testid="repeat-seq-btn"
         >
-          <RotateCw size={13} />
+          <RotateCw size={12} />
           Repetir
         </button>
       </div>
 
       <div className="progress-section">
         <div className="progress-meta">
-          <span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <strong>{selectedSeqName || 'Sin secuencia'}</strong> · {phaseLabel}
           </span>
-          <span className="mono">
-            {Math.round(progressPercent)}% · Restante {formatDuration(remainingSec)}
+          <span className="mono" style={{ flexShrink: 0, marginLeft: 8 }}>
+            {Math.round(progressPercent)}% · {formatDuration(remainingSec)}
           </span>
         </div>
         <div className="progress-track">
@@ -102,14 +120,24 @@ export const ScanControlBar: React.FC<ScanControlBarProps> = ({
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 10.5, color: '#94a3b8' }}>Velocidad:</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        <button
+          className="btn"
+          disabled={acquiredCount === 0 || isScanning}
+          onClick={onExportReport}
+          data-testid="export-report-btn"
+          title="Exportar informe HTML imprimible con parámetros, métricas y capturas del estudio"
+          style={{ padding: '4px 8px', fontSize: 11 }}
+        >
+          <FileText size={12} /> Informe ({acquiredCount})
+        </button>
         <select
           className="select"
-          style={{ width: 112 }}
+          style={{ width: 96 }}
           value={speed}
           onChange={(e) => onSpeedChange(Number(e.target.value) as ScanSpeed)}
           data-testid="scan-speed-select"
+          title="Velocidad de simulación"
         >
           {SPEED_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>

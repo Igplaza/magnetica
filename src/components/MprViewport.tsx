@@ -233,7 +233,10 @@ export const MprViewport: React.FC<MprViewportProps> = ({
       ctx.fillStyle = '#475569';
       ctx.font = '600 12px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Adquiera un Survey / Localizer para visualizar la anatomía 3D', canvasSize.w / 2, canvasSize.h / 2);
+      ctx.fillText('Adquiera un Survey / Localizer', canvasSize.w / 2, canvasSize.h / 2 - 8);
+      ctx.fillStyle = '#3b4a5e';
+      ctx.font = '500 11px Inter, sans-serif';
+      ctx.fillText('para visualizar la anatomía 3D', canvasSize.w / 2, canvasSize.h / 2 + 10);
       return;
     }
 

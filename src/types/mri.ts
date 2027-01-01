@@ -297,6 +297,23 @@ export interface ProtocolTemplate {
   sequences: Omit<SequenceItem, 'id' | 'status' | 'acquiredSeriesId'>[];
 }
 
+export interface PathologyLesion {
+  centerMm: Vec3;
+  radiiMm: Vec3;
+  tissueId: number;
+  /** Peak blend weight [0..1], default 0.92 */
+  strength?: number;
+}
+
+export interface PathologyCase {
+  id: string;
+  title: string;
+  shortLabel: string;
+  clinicalHint: string;
+  recommendedSequences: string;
+  lesions: PathologyLesion[];
+}
+
 export interface VolumeData {
   id: string;
   name: string;
@@ -308,8 +325,8 @@ export interface VolumeData {
   originMm: [number, number, number]; // physical coord of voxel (0,0,0)
   /**
    * For segmented brain/QA phantoms:
-   * tissueIds: Uint8Array of TissueId (0=AIR, 1=CSF, 2=GM, 3=WM, 4=FAT, 5=MUSCLE, 6=BONE, 7=BLOOD, 8=LESION/MARKER)
-   * textureMod: Float32Array [0.85..1.15] subtle anatomical micro-variation
+   * tissueIds: Uint8Array of TissueId
+   * textureMod: Float32Array [0.75..1.25] subtle anatomical micro-variation
    * For imported NIfTI/DICOM scalar volumes:
    * scalarData: Float32Array normalized [0..1]
    */
@@ -319,6 +336,8 @@ export interface VolumeData {
   /** Co-registered real human MRI T1w and T2w volumes (0..255) for continuous physics contrast synthesis */
   t1Real?: Uint8Array;
   t2Real?: Uint8Array;
+  /** Optional educational pathology overlay synthesized physically at sampling time */
+  activePathology?: PathologyCase | null;
 }
 
 export const TissueId = {
@@ -338,6 +357,9 @@ export const TissueId = {
   CARTILAGE: 13,
   PROSTATE_PZ: 14,
   PROSTATE_TZ: 15,
+  PATH_EDEMA_STROKE: 16,
+  PATH_HYPERVASCULAR: 17,
+  PATH_PROSTATE_PIRADS: 18,
 } as const;
 
 export type TissueIdType = (typeof TissueId)[keyof typeof TissueId];

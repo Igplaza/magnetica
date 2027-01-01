@@ -11,6 +11,7 @@ import type {
   SequenceItem,
   SequenceParams,
   StackGeometry,
+  VolumeData,
 } from '../types/mri';
 import { computeDynamicMetrics, formatDuration } from '../physics/mriPhysics';
 import { createStack, PARAM_TOOLTIPS } from '../protocols/defaultProtocols';
@@ -29,8 +30,10 @@ interface ParameterPanelProps {
   sequence: SequenceItem | null;
   metrics: DynamicMetrics | null;
   scanner: ScannerConfig;
+  volume?: VolumeData;
   onUpdateParams: (updater: (prev: SequenceParams) => SequenceParams) => void;
   onRenameSequence: (name: string) => void;
+  onResetSequence?: () => void;
   disabled: boolean;
 }
 
@@ -38,8 +41,10 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
   sequence,
   metrics,
   scanner,
+  volume,
   onUpdateParams,
   onRenameSequence,
+  onResetSequence,
   disabled,
 }) => {
   const [tab, setTab] = useState<ParamTab>('GEOMETRY');
@@ -58,7 +63,7 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
   const p = sequence.params;
   const stack = p.stacks[p.activeStackIndex] ?? p.stacks[0];
   const baseMetrics = sequence.baselineParams
-    ? computeDynamicMetrics(sequence.type, sequence.baselineParams, scanner)
+    ? computeDynamicMetrics(sequence.type, sequence.baselineParams, scanner, volume)
     : null;
 
   const updateActiveStack = (updater: (s: StackGeometry) => StackGeometry) => {
@@ -135,15 +140,29 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
 
   return (
     <aside className="sidebar-right">
-      <div className="panel-header">
-        <span>Parámetros · {sequence.type}</span>
-        <input
-          className="input"
-          style={{ width: 150, padding: '2px 5px', fontSize: 10.5 }}
-          value={sequence.name}
-          onChange={(e) => onRenameSequence(e.target.value)}
-          disabled={disabled}
-        />
+      <div className="panel-header" style={{ gap: 6 }}>
+        <span style={{ whiteSpace: 'nowrap' }}>{sequence.type}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0, justifyContent: 'flex-end' }}>
+          <input
+            className="input"
+            style={{ width: 130, padding: '2px 5px', fontSize: 10.5 }}
+            value={sequence.name}
+            onChange={(e) => onRenameSequence(e.target.value)}
+            disabled={disabled}
+          />
+          {onResetSequence && (
+            <button
+              className="btn"
+              style={{ padding: '2px 5px', fontSize: 9.5, flexShrink: 0 }}
+              disabled={disabled || !sequence.baselineParams}
+              onClick={onResetSequence}
+              title="Restablecer parámetros y geometría de esta secuencia a sus valores iniciales"
+              data-testid="reset-sequence-btn"
+            >
+              <RotateCcw size={10} /> Reset
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Real-time Dynamic Metrics with Before/After Delta */}

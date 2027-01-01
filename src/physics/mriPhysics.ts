@@ -6,6 +6,7 @@ import {
   type ScannerConfig,
   type SequenceParams,
   type SequenceType,
+  type VolumeData,
 } from '../types/mri';
 import { getStackCoverageMm } from '../geometry/mprEngine';
 
@@ -201,11 +202,11 @@ export const TISSUE_TABLE: Record<number, TissueProperties> = {
     name: 'Próstata — Zona Periférica',
     t1_15T: 1320,
     t1_30T: 1580,
-    t2: 125,
+    t2: 138,
     t2Star_15T: 78,
     t2Star_30T: 55,
     pd: 0.92,
-    adc: 1.55,
+    adc: 1.65,
     fatFraction: 0.0,
   },
   [TissueId.PROSTATE_TZ]: {
@@ -219,6 +220,42 @@ export const TISSUE_TABLE: Record<number, TissueProperties> = {
     pd: 0.82,
     adc: 1.1,
     fatFraction: 0.04,
+  },
+  [TissueId.PATH_EDEMA_STROKE]: {
+    id: TissueId.PATH_EDEMA_STROKE,
+    name: 'Patología Educativa — Edema / ACV Agudo',
+    t1_15T: 1420,
+    t1_30T: 1680,
+    t2: 185,
+    t2Star_15T: 120,
+    t2Star_30T: 88,
+    pd: 0.96,
+    adc: 0.40, // Strong diffusion restriction (blazing bright DWI, dark ADC) & bright STIR/FLAIR/T2!
+    fatFraction: 0.0,
+  },
+  [TissueId.PATH_HYPERVASCULAR]: {
+    id: TissueId.PATH_HYPERVASCULAR,
+    name: 'Patología Educativa — Lesión Hipervascular (Hígado)',
+    t1_15T: 1120,
+    t1_30T: 1380,
+    t2: 96,
+    t2Star_15T: 62,
+    t2Star_30T: 45,
+    pd: 0.90,
+    adc: 0.68, // Mild diffusion restriction + arterial hyperenhancement & portal washout!
+    fatFraction: 0.0,
+  },
+  [TissueId.PATH_PROSTATE_PIRADS]: {
+    id: TissueId.PATH_PROSTATE_PIRADS,
+    name: 'Patología Educativa — Foco PI-RADS (Próstata PZ)',
+    t1_15T: 1160,
+    t1_30T: 1390,
+    t2: 68, // Clearly hypointense on T2 against bright PZ (138 ms) without excessive T2 decay on DWI
+    t2Star_15T: 42,
+    t2Star_30T: 30,
+    pd: 0.90,
+    adc: 0.38, // Strongly restricted on DWI b=1000/1500 & markedly dark on ADC!
+    fatFraction: 0.0,
   },
 };
 
@@ -260,14 +297,20 @@ export function computeTissueSignal(
   if (seqType === 'THRIVE_LAVA' && params.contrastPhase !== 'PRE') {
     if (params.contrastPhase === 'ARTERIAL') {
       if (tissueId === TissueId.BLOOD) t1 *= 0.07;
+      else if (tissueId === TissueId.PATH_HYPERVASCULAR) t1 *= 0.08; // Early hyperenhancement!
+      else if (tissueId === TissueId.PATH_PROSTATE_PIRADS) t1 *= 0.14; // Early focal DCE!
       else if (tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN) t1 *= 0.35;
       else if (tissueId === TissueId.LIVER) t1 *= 0.72;
     } else if (params.contrastPhase === 'PORTAL_VENOUS') {
       if (tissueId === TissueId.BLOOD) t1 *= 0.16;
+      else if (tissueId === TissueId.PATH_HYPERVASCULAR) t1 *= 0.88; // Classic portal washout (darker than liver!)
+      else if (tissueId === TissueId.PATH_PROSTATE_PIRADS) t1 *= 0.24;
+      else if (tissueId === TissueId.PATH_EDEMA_STROKE) t1 *= 0.28; // Synovitis / inflammatory enhancement
       else if (tissueId === TissueId.LIVER) t1 *= 0.36;
       else if (tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN || tissueId === TissueId.PROSTATE_PZ) t1 *= 0.32;
     } else if (params.contrastPhase === 'DELAYED') {
       if (tissueId === TissueId.BLOOD) t1 *= 0.32;
+      else if (tissueId === TissueId.PATH_HYPERVASCULAR) t1 *= 0.94; // Persistent delayed washout
       else if (tissueId === TissueId.LIVER || tissueId === TissueId.KIDNEY || tissueId === TissueId.SPLEEN) t1 *= 0.48;
       else if (tissueId === TissueId.CSF) t1 *= 0.65; // Excretory phase hint
     }
@@ -435,7 +478,7 @@ export function computeTissueSignal(
 }
 
 /**
- * Builds a fast 16-entry LUT of signal intensity indexed by TissueId (0..15).
+ * Builds a fast 19-entry LUT of signal intensity indexed by TissueId (0..18).
  */
 export function buildTissueSignalLUT(
   seqType: SequenceType,
@@ -443,8 +486,8 @@ export function buildTissueSignalLUT(
   field: FieldStrength,
   bValueOverride?: number
 ): Float32Array {
-  const lut = new Float32Array(16);
-  for (let id = 0; id <= 15; id++) {
+  const lut = new Float32Array(19);
+  for (let id = 0; id <= 18; id++) {
     lut[id] = computeTissueSignal(id, seqType, params, field, bValueOverride);
   }
   return lut;
@@ -458,7 +501,8 @@ export function buildTissueSignalLUT(
 export function computeDynamicMetrics(
   seqType: SequenceType,
   params: SequenceParams,
-  scanner: ScannerConfig
+  scanner: ScannerConfig,
+  volume?: VolumeData
 ): DynamicMetrics {
   const stack = params.stacks[params.activeStackIndex] ?? params.stacks[0];
   const warnings: MetricWarning[] = [];
@@ -599,9 +643,15 @@ export function computeDynamicMetrics(
   const wfsMm = Math.round(wfsPixels * voxelReadMm * 100) / 100;
 
   // Educational SAR (W/kg) & B1+rms (uT)
+  // Note: Single-shot SE-EPI (DWI/ADC) uses 1 RF 180° refocusing pulse per slice (gradient echoes deposit zero RF SAR).
   const b0Sq = (scanner.fieldStrength / 1.5) ** 2;
   const faRatio = (params.flipAngle / 90) ** 2;
-  const refocRatio = etl > 1 ? etl * (params.refocusingAngle / 180) ** 2 * 0.45 : 0.25;
+  const isEpiSeq = seqType === 'DWI' || seqType === 'ADC';
+  const refocRatio = isEpiSeq
+    ? (params.refocusingAngle / 180) ** 2 * 1.15
+    : etl > 1
+      ? etl * (params.refocusingAngle / 180) ** 2 * 0.45
+      : 0.25;
   const irPenalty = seqType === 'FLAIR' || seqType === 'STIR' ? 1.35 : 1.0;
   const fatSatPenalty = params.fatSuppression !== 'NONE' ? 1.18 : 1.0;
   const mtcPenalty = params.mtc ? 1.25 : 1.0;
@@ -628,8 +678,18 @@ export function computeDynamicMetrics(
     Math.min(pnsCap, 18 + (bw / 600) * 28 + (seqType === 'DWI' ? 32 : 0) + (params.tr < 20 ? 18 : 0))
   );
 
-  const anatomyExtentPhase = stack.phaseDirection === 'AP' ? 195 : 165;
-  const effectivePhaseFov = fovPhase * (1 + (stack.foldOverSuppression ? 0.3 : stack.oversamplingPercent / 100));
+  const anatomyExtentPhase = volume
+    ? Math.round(
+        (stack.phaseDirection === 'RL'
+          ? volume.dims[0] * volume.spacingMm[0]
+          : stack.phaseDirection === 'AP'
+            ? volume.dims[1] * volume.spacingMm[1]
+            : volume.dims[2] * volume.spacingMm[2]) * 0.80
+      )
+    : stack.phaseDirection === 'AP'
+      ? 195
+      : 165;
+  const effectivePhaseFov = fovPhase * (1 + (stack.foldOverSuppression ? 0.35 : stack.oversamplingPercent / 100));
   const aliasingRisk = effectivePhaseFov < anatomyExtentPhase - 5;
 
   // Interleaved slice order mitigates cross-talk even at smaller gaps

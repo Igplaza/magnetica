@@ -282,7 +282,8 @@ export function sampleVolumeTrilinear(
 
     const edgeFade = Math.min(1, Math.max(n1, n2) / 0.13);
     const detailMod = 0.76 + 0.42 * Math.max(n1, n2);
-    return physSig * edgeFade * detailMod;
+    const baseSig = physSig * edgeFade * detailMod;
+    return applyPathologyOverlay(volume, p, baseSig, tissueSignalLUT);
   }
 
   const getVal = (index: number): number => {
@@ -303,8 +304,41 @@ export function sampleVolumeTrilinear(
 
   const c0 = c00 * (1 - ty) + c10 * ty;
   const c1 = c01 * (1 - ty) + c11 * ty;
+  const baseSig = c0 * (1 - tz) + c1 * tz;
 
-  return c0 * (1 - tz) + c1 * tz;
+  return applyPathologyOverlay(volume, p, baseSig, tissueSignalLUT);
+}
+
+/**
+ * Smoothly blends any active educational pathology lesions into the sampled MRI signal
+ * using an organic 3D ellipsoid falloff with subtle micro-texture modulation.
+ */
+function applyPathologyOverlay(
+  volume: VolumeData,
+  p: Vec3,
+  baseSig: number,
+  tissueSignalLUT: Float32Array
+): number {
+  const pathCase = volume.activePathology;
+  if (!pathCase || baseSig < 6) return baseSig;
+
+  let sig = baseSig;
+  for (let i = 0; i < pathCase.lesions.length; i++) {
+    const les = pathCase.lesions[i];
+    const dx = (p.x - les.centerMm.x) / les.radiiMm.x;
+    const dy = (p.y - les.centerMm.y) / les.radiiMm.y;
+    const dz = (p.z - les.centerMm.z) / les.radiiMm.z;
+    const rSq = dx * dx + dy * dy + dz * dz;
+    if (rSq < 1.35) {
+      // Smooth flat-top organic lesion blend
+      const w = rSq < 0.45 ? 1.0 : Math.exp(-((rSq - 0.45) * 3.4));
+      const alpha = Math.min(1, w * (les.strength ?? 0.92));
+      const tex = 0.94 + 0.06 * Math.sin(p.x * 0.5 + p.y * 0.4) * Math.cos(p.z * 0.5);
+      const targetSig = (tissueSignalLUT[les.tissueId] ?? baseSig) * tex;
+      sig = sig * (1 - alpha) + targetSig * alpha;
+    }
+  }
+  return sig;
 }
 
 /**

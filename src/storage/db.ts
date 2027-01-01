@@ -74,3 +74,17 @@ export async function saveAcquiredSeriesListToDb(series: AcquiredSeries[]): Prom
 export async function loadAcquiredSeriesListFromDb(): Promise<AcquiredSeries[] | null> {
   return await idbGet<AcquiredSeries[]>('acquired_series');
 }
+
+export async function clearAllWorkstationDb(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_KV, 'readwrite');
+      tx.objectStore(STORE_KV).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Graceful no-op in restricted environments
+  }
+}
