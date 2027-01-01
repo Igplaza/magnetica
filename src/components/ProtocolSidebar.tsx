@@ -98,9 +98,20 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
   return (
     <aside className="sidebar-left">
       <div className="panel-header">
-        <span>Protocolo y Cola</span>
-        <span className="mono" style={{ color: '#38bdf8' }}>
-          Total {formatDuration(totalSec)}
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 2,
+              background: '#00a8e8',
+              display: 'inline-block',
+            }}
+          />
+          ExamCard · Cola
+        </span>
+        <span className="mono" style={{ color: '#00a8e8' }}>
+          {formatDuration(totalSec)}
         </span>
       </div>
 
@@ -121,10 +132,10 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
         </select>
 
         <div style={{ display: 'flex', gap: 4 }}>
-          <button className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5 }} onClick={handleExportProtocol} title="Exportar protocolo JSON">
+          <button className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5 }} onClick={handleExportProtocol} title="Exportar ExamCard JSON">
             <Download size={12} /> Exportar
           </button>
-          <label className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5, cursor: 'pointer' }} title="Importar protocolo JSON">
+          <label className="btn" style={{ flex: 1, padding: '3px 6px', fontSize: 10.5, cursor: 'pointer' }} title="Importar ExamCard JSON">
             <FolderOpen size={12} /> Importar
             <input
               type="file"
@@ -140,21 +151,22 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
               }}
             />
           </label>
-          <button className="btn" style={{ padding: '3px 6px', fontSize: 10.5 }} onClick={onRestoreProtocols} title="Restaurar protocolo cerebral por defecto">
+          <button className="btn" style={{ padding: '3px 6px', fontSize: 10.5 }} onClick={onRestoreProtocols} title="Restaurar ExamCard por defecto">
             <RotateCcw size={12} />
           </button>
         </div>
       </div>
 
-      {/* Sequence Queue */}
+      {/* Sequence Queue (Philips ExamCard List) */}
       <div className="seq-list" data-testid="sequence-queue">
         {sequences.map((seq, idx) => {
           const isSelected = seq.id === selectedSeqId;
           const st = seq.params.stacks[seq.params.activeStackIndex] ?? seq.params.stacks[0];
+          const isDone = seq.status === 'COMPLETED';
           return (
             <div
               key={seq.id}
-              className={`seq-item ${isSelected ? 'selected' : ''}`}
+              className={`seq-item ${isSelected ? 'selected' : ''} ${isDone ? 'completed' : ''}`}
               onClick={() => onSelectSeq(seq.id)}
               data-testid={`seq-item-${idx}`}
             >
@@ -165,14 +177,35 @@ export const ProtocolSidebar: React.FC<ProtocolSidebarProps> = ({
                     {idx + 1}. {seq.name}
                   </span>
                 </div>
-                <span className="mono" style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                <span className="mono" style={{ fontSize: 10, color: isDone ? '#10b981' : '#9aa5b4', flexShrink: 0 }}>
+                  {isDone ? '✓ ' : ''}
                   {formatDuration(durations[idx])}
                 </span>
               </div>
 
               <div className="seq-item-meta">
-                <span>
-                  {st.orientation} · {st.numSlices}c · {st.sliceThickness}mm
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span className="mono" style={{ color: '#00a8e8', fontSize: 9.5, fontWeight: 700 }}>
+                    {st.orientation.slice(0, 3)}
+                  </span>
+                  <span>
+                    {st.numSlices}c · {st.sliceThickness}mm
+                  </span>
+                  {seq.params.linkedGeometryFromId && (
+                    <span
+                      style={{
+                        fontSize: 8.5,
+                        padding: '0 4px',
+                        borderRadius: 2,
+                        background: 'rgba(255, 198, 0, 0.16)',
+                        color: '#ffc600',
+                        fontWeight: 700,
+                      }}
+                      title="Geometría vinculada (GeoLink)"
+                    >
+                      GeoLink
+                    </span>
+                  )}
                 </span>
                 <div style={{ display: 'flex', gap: 2 }} onClick={(e) => e.stopPropagation()}>
                   {selectedSeqId && selectedSeqId !== seq.id && (

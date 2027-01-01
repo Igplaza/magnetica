@@ -22,11 +22,14 @@ import { getStackBasis } from './geometry/mprEngine';
 import { acquireSingleSlice, computeAdcSliceFromDwi } from './reconstruction/kspaceEngine';
 import {
   createAbdomenProtocol,
+  createAnkleProtocol,
   createBrainProtocol,
   createCervicalSpineProtocol,
   createDefaultSequenceParams,
   createElbowProtocol,
+  createFootProtocol,
   createHandProtocol,
+  createKneeProtocol,
   createLumbarSpineProtocol,
   createProstateProtocol,
   createScannerConfig,
@@ -51,6 +54,7 @@ import { ScanControlBar } from './components/ScanControlBar';
 import { KSpaceLab } from './components/KSpaceLab';
 import { TeachingPanel } from './components/TeachingPanel';
 import { PatientEquipmentView } from './components/PatientEquipmentView';
+import { VolumeView } from './components/VolumeView';
 
 function buildDefaultProtocols(): ProtocolTemplate[] {
   return [
@@ -64,6 +68,9 @@ function buildDefaultProtocols(): ProtocolTemplate[] {
     createHandProtocol(1.5),
     createAbdomenProtocol(1.5),
     createProstateProtocol(3.0),
+    createKneeProtocol(1.5),
+    createAnkleProtocol(1.5),
+    createFootProtocol(1.5),
     ...PENDING_ANATOMY_PROTOCOLS,
   ];
 }
@@ -275,6 +282,21 @@ export function App() {
         loadAndActivateRealAnatomy('PROSTATE');
         setScanner({ ...baseScanner, coil: 'dStream Torso 32ch' });
         setPatient((prev) => ({ ...prev, anatomyRegion: 'Próstata', studyDescription: 'RM Pelvis Completa + Próstata mpRM (Simulación)' }));
+        break;
+      case 'Rodilla':
+        loadAndActivateRealAnatomy('KNEE');
+        setScanner({ ...baseScanner, coil: 'dStream Knee 16ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Rodilla', studyDescription: 'RM Rodilla MSK — Meniscos/LCA (Simulación)' }));
+        break;
+      case 'Tobillo':
+        loadAndActivateRealAnatomy('ANKLE');
+        setScanner({ ...baseScanner, coil: 'dStream Ankle / Foot 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Tobillo', studyDescription: 'RM Tobillo MSK — Aquiles/Ligamentos (Simulación)' }));
+        break;
+      case 'Pie':
+        loadAndActivateRealAnatomy('FOOT');
+        setScanner({ ...baseScanner, coil: 'dStream Ankle / Foot 8ch' });
+        setPatient((prev) => ({ ...prev, anatomyRegion: 'Pie', studyDescription: 'RM Pie Completo MSK (Simulación)' }));
         break;
       default:
         loadAndActivateRealAnatomy('BRAIN');
@@ -832,6 +854,21 @@ export function App() {
         </main>
       )}
 
+      {viewMode === 'VOLUME_VIEW' && (
+        <VolumeView
+          volume={activeVolume}
+          acquiredSeries={acquiredSeries}
+          patient={patient}
+          scanner={scanner}
+          onSaveReformattedSeries={(newSeries) => {
+            setAcquiredSeries((prev) => [...prev, newSeries]);
+            setSelectedSeriesId(newSeries.id);
+            setSurveyAcquired(true);
+          }}
+          onGoToConsole={() => setViewMode('CONSOLE')}
+        />
+      )}
+
       {viewMode === 'KSPACE' && selectedSeq && (
         <KSpaceLab
           volume={activeVolume}
@@ -878,6 +915,12 @@ export function App() {
               handleSelectProtocol('proto-abdomen');
             } else if (kind === 'PROSTATE') {
               handleSelectProtocol('proto-prostate');
+            } else if (kind === 'KNEE') {
+              handleSelectProtocol('proto-knee');
+            } else if (kind === 'ANKLE') {
+              handleSelectProtocol('proto-ankle');
+            } else if (kind === 'FOOT') {
+              handleSelectProtocol('proto-foot');
             } else if (kind === 'QA') {
               setPlanningRefSeries({});
               setActiveVolume(qaVolume);

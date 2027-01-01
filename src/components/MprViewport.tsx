@@ -74,20 +74,24 @@ export const MprViewport: React.FC<MprViewportProps> = ({
   const [canvasSize, setCanvasSize] = useState({ w: 360, h: 300 });
   const [wl, setWl] = useState({ width: 720, level: 340 });
   const [zoom, setZoom] = useState(1.0);
+  const [hoverMode, setHoverMode] = useState<DragMode>('NONE');
+  const [liveRotateHud, setLiveRotateHud] = useState<{ x: number; y: number; deg: number } | null>(null);
   const dragRef = useRef<{
     mode: DragMode;
     startX: number;
     startY: number;
     startStack: StackGeometry | null;
     startWl: { width: number; level: number };
-    startAngleRad: number;
+    lastAngleRad: number;
+    accumDeg: number;
   }>({
     mode: 'NONE',
     startX: 0,
     startY: 0,
     startStack: null,
     startWl: { width: 720, level: 340 },
-    startAngleRad: 0,
+    lastAngleRad: 0,
+    accumDeg: 0,
   });
 
   // Track container resize cleanly
@@ -348,7 +352,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         });
       }
 
-      // 3. Outer Stack / FOV Box
+      // 3. Outer Stack / FOV Box (Philips PlanScan Gold & Azure styling)
       ctx.save();
       ctx.beginPath();
       overlay.boxCorners.forEach((pt, idx) => {
@@ -356,8 +360,12 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         else ctx.lineTo(pt.x, pt.y);
       });
       ctx.closePath();
-      ctx.strokeStyle = overlay.isInPlaneView ? '#38bdf8' : '#facc15';
-      ctx.lineWidth = 1.8;
+      if (hoverMode === 'MOVE_STACK' || dragRef.current.mode === 'MOVE_STACK') {
+        ctx.fillStyle = 'rgba(0, 168, 232, 0.08)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = overlay.isInPlaneView ? '#00a8e8' : '#ffc600';
+      ctx.lineWidth = hoverMode === 'ROTATE_STACK' || dragRef.current.mode === 'ROTATE_STACK' ? 2.4 : 1.8;
       ctx.stroke();
       ctx.restore();
 
@@ -389,46 +397,110 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         ctx.fillText(label, to.x + 4, to.y - 3);
         ctx.restore();
       };
-      drawArrow(overlay.phaseArrow.from, overlay.phaseArrow.to, '#fbbf24', 'P');
-      drawArrow(overlay.freqArrow.from, overlay.freqArrow.to, '#38bdf8', 'F');
+      drawArrow(overlay.phaseArrow.from, overlay.phaseArrow.to, '#ffc600', 'P');
+      drawArrow(overlay.freqArrow.from, overlay.freqArrow.to, '#00a8e8', 'F');
 
-      // 5. Center drag handle
+      // 5. Center drag handle (Philips crosshair ring)
+      const isMoveActive = hoverMode === 'MOVE_STACK' || dragRef.current.mode === 'MOVE_STACK';
       ctx.save();
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = isMoveActive ? 'rgba(0, 168, 232, 0.32)' : '#0f172a';
+      ctx.strokeStyle = isMoveActive ? '#7dd3fc' : '#00a8e8';
+      ctx.lineWidth = isMoveActive ? 2.4 : 2;
       ctx.beginPath();
-      ctx.arc(overlay.centerPx.x, overlay.centerPx.y, 5.5, 0, Math.PI * 2);
+      ctx.arc(overlay.centerPx.x, overlay.centerPx.y, isMoveActive ? 7.5 : 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // 6. Rotation handle + connector line
-      ctx.save();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(overlay.centerPx.x, overlay.centerPx.y);
-      ctx.lineTo(overlay.rotateHandlePx.x, overlay.rotateHandlePx.y);
-      ctx.stroke();
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(overlay.rotateHandlePx.x, overlay.rotateHandlePx.y, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // 7. FOV / Coverage resize handles
-      overlay.fovHandlesPx.forEach((h) => {
+      // 6. Dual Philips Rotation Handles (clamped inside canvas so ALWAYS reachable) + Corner Rotation Dots
+      const isRotActive = hoverMode === 'ROTATE_STACK' || dragRef.current.mode === 'ROTATE_STACK';
+      overlay.rotateHandlesPx.forEach((rh) => {
         ctx.save();
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(h.x - 4, h.y - 4, 8, 8);
+        ctx.strokeStyle = isRotActive ? 'rgba(255, 198, 0, 0.95)' : 'rgba(255, 198, 0, 0.6)';
+        ctx.lineWidth = isRotActive ? 1.8 : 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(overlay.centerPx.x, overlay.centerPx.y);
+        ctx.lineTo(rh.x, rh.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Outer halo + crisp rotation handle with curved arc icon
+        const r = isRotActive ? 8.5 : 7;
+        ctx.fillStyle = isRotActive ? '#ffe066' : '#ffc600';
+        ctx.strokeStyle = '#0b1017';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rh.x, rh.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Inner circular arrow arc to signify Rotation unambiguously
+        ctx.strokeStyle = '#0b1017';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(rh.x, rh.y, r * 0.48, -Math.PI * 0.75, Math.PI * 0.65);
+        ctx.stroke();
         ctx.restore();
       });
+
+      // Subtle corner dots signifying you can also rotate from any corner
+      overlay.boxCorners.forEach((c) => {
+        ctx.save();
+        ctx.fillStyle = isRotActive ? '#ffc600' : 'rgba(255, 198, 0, 0.75)';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, isRotActive ? 4.2 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // 7. Four symmetric FOV / Coverage resize handles
+      const isResizeActive =
+        hoverMode === 'RESIZE_U' ||
+        hoverMode === 'RESIZE_V' ||
+        hoverMode === 'RESIZE_N' ||
+        dragRef.current.mode === 'RESIZE_U' ||
+        dragRef.current.mode === 'RESIZE_V' ||
+        dragRef.current.mode === 'RESIZE_N';
+      overlay.fovHandlesPx.forEach((h) => {
+        ctx.save();
+        const sz = isResizeActive ? 9 : 7;
+        ctx.fillStyle = h.axis === 'n' ? '#ffc600' : '#00a8e8';
+        ctx.strokeStyle = '#0b1017';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+        ctx.strokeRect(h.x - sz / 2, h.y - sz / 2, sz, sz);
+        ctx.restore();
+      });
+
+      // 8. Floating live rotation angle pill while actively rotating
+      if (liveRotateHud) {
+        const label = `${plane === 'SAGITTAL' ? 'RL' : plane === 'CORONAL' ? 'AP' : 'FH'}: ${
+          liveRotateHud.deg >= 0 ? '+' : ''
+        }${liveRotateHud.deg.toFixed(1)}°`;
+        ctx.save();
+        ctx.font = '700 11px JetBrains Mono, monospace';
+        const tw = ctx.measureText(label).width;
+        const bx = Math.max(8, Math.min(canvasSize.w - tw - 22, liveRotateHud.x + 12));
+        const by = Math.max(22, Math.min(canvasSize.h - 14, liveRotateHud.y - 12));
+        ctx.fillStyle = 'rgba(13, 18, 26, 0.92)';
+        ctx.strokeStyle = '#ffc600';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(bx - 5, by - 13, tw + 12, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffc600';
+        ctx.fillText(label, bx + 1, by);
+        ctx.restore();
+      }
     }
   }, [
     canvasSize,
     wl,
     zoom,
+    hoverMode,
+    liveRotateHud,
     crosshairMm,
     stack,
     plane,
@@ -452,6 +524,63 @@ export const MprViewport: React.FC<MprViewportProps> = ({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  const pointInQuad = (pt: { x: number; y: number }, poly: { x: number; y: number }[]): boolean => {
+    if (poly.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect =
+        yi > pt.y !== yj > pt.y &&
+        pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi || 1e-6) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+
+  const detectHitMode = (x: number, y: number): DragMode => {
+    if (!stack) return 'CROSSHAIR';
+    const overlay = projectStackToViewport(
+      stack,
+      plane,
+      viewCenterMm,
+      effectiveFov,
+      canvasSize.w,
+      canvasSize.h
+    );
+
+    // 1. Dual Golden Rotation Handles (generous 18px hit radius)
+    for (const rh of overlay.rotateHandlesPx) {
+      if (Math.hypot(x - rh.x, y - rh.y) <= 18) {
+        return 'ROTATE_STACK';
+      }
+    }
+
+    // 2. Box Corners also rotate smoothly (13px hit radius)
+    for (const corner of overlay.boxCorners) {
+      if (Math.hypot(x - corner.x, y - corner.y) <= 13) {
+        return 'ROTATE_STACK';
+      }
+    }
+
+    // 3. Four symmetric FOV / Coverage edge handles (12px hit radius)
+    for (const h of overlay.fovHandlesPx) {
+      if (Math.hypot(x - h.x, y - h.y) <= 12) {
+        return h.axis === 'u' ? 'RESIZE_U' : h.axis === 'v' ? 'RESIZE_V' : 'RESIZE_N';
+      }
+    }
+
+    // 4. Center circle OR anywhere inside the FOV box moves the stack smoothly!
+    if (
+      Math.hypot(x - overlay.centerPx.x, y - overlay.centerPx.y) <= 20 ||
+      pointInQuad({ x, y }, overlay.boxCorners)
+    ) {
+      return 'MOVE_STACK';
+    }
+
+    return 'CROSSHAIR';
+  };
+
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     onActivate();
     if (!canInteract) return;
@@ -465,12 +594,16 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         startY: y,
         startStack: stack ? structuredClone(stack) : null,
         startWl: { ...wl },
-        startAngleRad: 0,
+        lastAngleRad: 0,
+        accumDeg: 0,
       };
       return;
     }
 
-    if (stack) {
+    // Alt+click always moves 3D crosshair directly
+    const hitMode = e.altKey ? 'CROSSHAIR' : detectHitMode(x, y);
+
+    if (stack && hitMode !== 'CROSSHAIR') {
       const overlay = projectStackToViewport(
         stack,
         plane,
@@ -479,54 +612,33 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         canvasSize.w,
         canvasSize.h
       );
-
-      if (Math.hypot(x - overlay.rotateHandlePx.x, y - overlay.rotateHandlePx.y) <= 12) {
-        dragRef.current = {
-          mode: 'ROTATE_STACK',
-          startX: x,
-          startY: y,
-          startStack: structuredClone(stack),
-          startWl: { ...wl },
-          startAngleRad: Math.atan2(y - overlay.centerPx.y, x - overlay.centerPx.x),
-        };
-        return;
+      const initAngle = Math.atan2(y - overlay.centerPx.y, x - overlay.centerPx.x);
+      dragRef.current = {
+        mode: hitMode,
+        startX: x,
+        startY: y,
+        startStack: structuredClone(stack),
+        startWl: { ...wl },
+        lastAngleRad: initAngle,
+        accumDeg: 0,
+      };
+      if (hitMode === 'ROTATE_STACK') {
+        const curDeg =
+          plane === 'SAGITTAL' ? stack.angRL : plane === 'CORONAL' ? stack.angAP : stack.angFH;
+        setLiveRotateHud({ x, y, deg: curDeg });
       }
-
-      for (const h of overlay.fovHandlesPx) {
-        if (Math.hypot(x - h.x, y - h.y) <= 10) {
-          dragRef.current = {
-            mode: h.axis === 'u' ? 'RESIZE_U' : h.axis === 'v' ? 'RESIZE_V' : 'RESIZE_N',
-            startX: x,
-            startY: y,
-            startStack: structuredClone(stack),
-            startWl: { ...wl },
-            startAngleRad: 0,
-          };
-          return;
-        }
-      }
-
-      if (Math.hypot(x - overlay.centerPx.x, y - overlay.centerPx.y) <= 18) {
-        dragRef.current = {
-          mode: 'MOVE_STACK',
-          startX: x,
-          startY: y,
-          startStack: structuredClone(stack),
-          startWl: { ...wl },
-          startAngleRad: 0,
-        };
-        return;
-      }
+      return;
     }
 
-    // Default left-click: move synchronized 3D crosshair
+    // Default left-click outside box: move synchronized 3D crosshair
     dragRef.current = {
       mode: 'CROSSHAIR',
       startX: x,
       startY: y,
       startStack: null,
       startWl: { ...wl },
-      startAngleRad: 0,
+      lastAngleRad: 0,
+      accumDeg: 0,
     };
     const delta = unprojectViewportDelta(
       x - canvasSize.w / 2,
@@ -541,8 +653,15 @@ export const MprViewport: React.FC<MprViewportProps> = ({
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
-    if (drag.mode === 'NONE') return;
     const { x, y } = getLocalCoords(e);
+
+    if (drag.mode === 'NONE') {
+      if (canInteract) {
+        const nextHover = detectHitMode(x, y);
+        if (nextHover !== hoverMode) setHoverMode(nextHover);
+      }
+      return;
+    }
 
     if (drag.mode === 'WL') {
       const dx = x - drag.startX;
@@ -596,18 +715,36 @@ export const MprViewport: React.FC<MprViewportProps> = ({
         canvasSize.w,
         canvasSize.h
       );
+      // Avoid noisy atan2 jitter when cursor passes right over the exact pivot
+      if (Math.hypot(x - centerPx.x, y - centerPx.y) < 8) return;
       const curAngle = Math.atan2(y - centerPx.y, x - centerPx.x);
-      let dDeg = ((curAngle - drag.startAngleRad) * 180) / Math.PI;
-      if (dDeg > 180) dDeg -= 360;
-      if (dDeg < -180) dDeg += 360;
+      let stepRad = curAngle - drag.lastAngleRad;
+      if (stepRad > Math.PI) stepRad -= Math.PI * 2;
+      if (stepRad < -Math.PI) stepRad += Math.PI * 2;
+      drag.lastAngleRad = curAngle;
+      drag.accumDeg += (stepRad * 180) / Math.PI;
+
+      // Exact visual sign per plane so dragging CLOCKWISE always rotates CLOCKWISE on screen!
+      // SAGITTAL: +angRL rotates clockwise; AXIAL: +angFH rotates clockwise; CORONAL: -angAP rotates clockwise!
+      const signedDelta = plane === 'CORONAL' ? -drag.accumDeg : drag.accumDeg;
+      const clampAng = (v: number) => {
+        const snapped = e.shiftKey ? Math.round(v / 5) * 5 : Math.round(v * 2) / 2;
+        return Math.max(-85, Math.min(85, snapped));
+      };
+
+      const nextDeg =
+        plane === 'SAGITTAL'
+          ? clampAng(s0.angRL + signedDelta)
+          : plane === 'CORONAL'
+            ? clampAng(s0.angAP + signedDelta)
+            : clampAng(s0.angFH + signedDelta);
+
+      setLiveRotateHud({ x, y, deg: nextDeg });
+
       onStackChange((prev) => {
-        if (plane === 'SAGITTAL') {
-          return { ...prev, angRL: Math.round((s0.angRL + dDeg) * 10) / 10 };
-        }
-        if (plane === 'CORONAL') {
-          return { ...prev, angAP: Math.round((s0.angAP + dDeg) * 10) / 10 };
-        }
-        return { ...prev, angFH: Math.round((s0.angFH + dDeg) * 10) / 10 };
+        if (plane === 'SAGITTAL') return { ...prev, angRL: nextDeg };
+        if (plane === 'CORONAL') return { ...prev, angAP: nextDeg };
+        return { ...prev, angFH: nextDeg };
       });
     } else if (drag.mode === 'RESIZE_U' || drag.mode === 'RESIZE_V' || drag.mode === 'RESIZE_N') {
       const centerPx = project3DToViewport(
@@ -638,6 +775,21 @@ export const MprViewport: React.FC<MprViewportProps> = ({
 
   const handleMouseUp = () => {
     dragRef.current.mode = 'NONE';
+    setLiveRotateHud(null);
+  };
+
+  const nudgeAngle = (deltaVisualCwDeg: number) => {
+    if (!stack) return;
+    const signed = plane === 'CORONAL' ? -deltaVisualCwDeg : deltaVisualCwDeg;
+    onStackChange((prev) => {
+      if (plane === 'SAGITTAL') {
+        return { ...prev, angRL: Math.max(-85, Math.min(85, Math.round((prev.angRL + signed) * 2) / 2)) };
+      }
+      if (plane === 'CORONAL') {
+        return { ...prev, angAP: Math.max(-85, Math.min(85, Math.round((prev.angAP + signed) * 2) / 2)) };
+      }
+      return { ...prev, angFH: Math.max(-85, Math.min(85, Math.round((prev.angFH + signed) * 2) / 2)) };
+    });
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -680,6 +832,18 @@ export const MprViewport: React.FC<MprViewportProps> = ({
           ? activeRefSlice.centerMm.y
           : crosshairMm.y;
 
+  const activeCursor = !canInteract
+    ? 'default'
+    : dragRef.current.mode === 'MOVE_STACK'
+      ? 'grabbing'
+      : dragRef.current.mode === 'ROTATE_STACK' || hoverMode === 'ROTATE_STACK'
+        ? 'alias'
+        : hoverMode === 'MOVE_STACK'
+          ? 'grab'
+          : hoverMode === 'RESIZE_U' || hoverMode === 'RESIZE_V' || hoverMode === 'RESIZE_N'
+            ? 'nwse-resize'
+            : 'crosshair';
+
   return (
     <div
       className={`viewport-card ${isActive ? 'active-vp' : ''}`}
@@ -702,7 +866,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
                 padding: '1px 5px',
                 fontSize: 10,
                 fontWeight: 600,
-                maxWidth: 210,
+                maxWidth: 165,
                 overflow: 'hidden',
                 whiteSpace: 'nowrap',
               }}
@@ -734,13 +898,41 @@ export const MprViewport: React.FC<MprViewportProps> = ({
               )}
             </span>
           ) : (
-            <span className="mono" style={{ color: '#94a3b8', fontSize: '10.5px' }}>
-              Pos: {planePosMm >= 0 ? '+' : ''}
-              {planePosMm.toFixed(1)} mm
+            <span className="mono" style={{ color: '#9aa5b4', fontSize: '10px', whiteSpace: 'nowrap' }}>
+              {planePosMm >= 0 ? '+' : ''}
+              {planePosMm.toFixed(1)}mm
             </span>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          {stack && canInteract && (
+            <>
+              <button
+                className="btn-icon mono"
+                style={{ fontSize: 9.5, padding: '1px 4px', color: '#ffc600' }}
+                title="Rotar stack -5° (antihorario) en este plano"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nudgeAngle(-5);
+                }}
+                data-testid={`rot-ccw-${plane.toLowerCase()}`}
+              >
+                -5°
+              </button>
+              <button
+                className="btn-icon mono"
+                style={{ fontSize: 9.5, padding: '1px 4px', color: '#ffc600' }}
+                title="Rotar stack +5° (horario) en este plano"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  nudgeAngle(5);
+                }}
+                data-testid={`rot-cw-${plane.toLowerCase()}`}
+              >
+                +5°
+              </button>
+            </>
+          )}
           <button
             className="btn-icon"
             title="Restablecer W/L y Zoom"
@@ -757,7 +949,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
               setZoom(1.0);
             }}
           >
-            <RotateCcw size={12} />
+            <RotateCcw size={11} />
           </button>
           <button
             className="btn-icon"
@@ -767,7 +959,7 @@ export const MprViewport: React.FC<MprViewportProps> = ({
               onToggleMaximize();
             }}
           >
-            {isMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            {isMaximized ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
           </button>
         </div>
       </div>
@@ -778,10 +970,13 @@ export const MprViewport: React.FC<MprViewportProps> = ({
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
+          onMouseLeave={() => {
+            handleMouseUp();
+            setHoverMode('NONE');
+          }}
           onWheel={handleWheel}
           onContextMenu={(e) => e.preventDefault()}
-          style={{ cursor: canInteract ? 'crosshair' : 'default' }}
+          style={{ cursor: activeCursor }}
         />
 
         {/* Radiological Orientation Markers */}
@@ -813,7 +1008,15 @@ export const MprViewport: React.FC<MprViewportProps> = ({
               <div>
                 W:{wl.width} L:{wl.level}
               </div>
-              <div>{hasRefSeries ? 'Rueda: corte ref.' : 'Mover / Rotar'}</div>
+              <div>
+                {hoverMode === 'ROTATE_STACK'
+                  ? 'Arrastrá: rotar (Shift=5°)'
+                  : hoverMode === 'MOVE_STACK'
+                    ? 'Arrastrá: mover stack'
+                    : hasRefSeries
+                      ? 'Rueda: corte ref.'
+                      : 'Esquinas/●: rotar'}
+              </div>
             </div>
           </>
         )}

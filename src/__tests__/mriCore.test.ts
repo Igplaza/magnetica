@@ -207,4 +207,38 @@ describe('MAGNETICA Core Verification Suite', () => {
       computeTissueSignal(TissueId.CSF, 'DIXON', dixonFat, 1.5) * 5
     );
   });
+
+  it('verifies clockwise screen rotation sign across AXIAL, SAGITTAL, and CORONAL plus Knee/Ankle/Foot volumes', async () => {
+    const { projectStackToViewport } = await import('../geometry/mprEngine');
+    const { generateKneeVolume, generateAnkleVolume, generateFootVolume } = await import('../anatomy/mskVolumes');
+
+    const checkCw = (plane: 'AXIAL' | 'SAGITTAL' | 'CORONAL', deltaField: 'angRL' | 'angAP' | 'angFH', deltaDeg: number) => {
+      const s0 = createStack('AXIAL', { center: { x: 0, y: 0, z: 0 } });
+      const s1 = { ...s0, [deltaField]: deltaDeg };
+      const o0 = projectStackToViewport(s0, plane, { x: 0, y: 0, z: 0 }, 250, 300, 300);
+      const o1 = projectStackToViewport(s1, plane, { x: 0, y: 0, z: 0 }, 250, 300, 300);
+      // Verify dual rotation handles exist and stay inside canvas margin
+      expect(o0.rotateHandlesPx.length).toBe(2);
+      const a0 = Math.atan2(o0.boxCorners[1].y - o0.centerPx.y, o0.boxCorners[1].x - o0.centerPx.x);
+      const a1 = Math.atan2(o1.boxCorners[1].y - o1.centerPx.y, o1.boxCorners[1].x - o1.centerPx.x);
+      let diff = ((a1 - a0) * 180) / Math.PI;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      expect(diff).toBeGreaterThan(5); // Positive screen angle = clockwise!
+    };
+
+    checkCw('SAGITTAL', 'angRL', +15);
+    checkCw('CORONAL', 'angAP', -15);
+    checkCw('AXIAL', 'angFH', +15);
+
+    for (const vol of [generateKneeVolume(), generateAnkleVolume(), generateFootVolume()]) {
+      expect(vol.tissueIds).toBeDefined();
+      const ids = new Set<number>();
+      for (let i = 0; i < vol.tissueIds!.length; i += 17) ids.add(vol.tissueIds![i]);
+      expect(ids.has(TissueId.BONE)).toBe(true);
+      expect(ids.has(TissueId.MARROW)).toBe(true);
+      expect(ids.has(TissueId.FAT)).toBe(true);
+      expect(ids.has(TissueId.CSF)).toBe(true);
+    }
+  });
 });

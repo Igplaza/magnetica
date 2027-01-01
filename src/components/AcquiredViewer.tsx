@@ -4,6 +4,7 @@ import {
   Columns2,
   Contrast,
   Crosshair,
+  Download,
   Eye,
   EyeOff,
   Maximize2,
@@ -100,6 +101,34 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
     setWl({ width: w, level: l });
   };
 
+  const exportCurrentSlicePng = () => {
+    if (!primarySeries) return;
+    const sl = primarySeries.slices[Math.min(sliceIdx, primarySeries.slices.length - 1)];
+    if (!sl) return;
+    const c = document.createElement('canvas');
+    c.width = sl.width;
+    c.height = sl.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(sl.width, sl.height);
+    const minW = wl.level - wl.width / 2;
+    const invW = 255 / Math.max(1, wl.width);
+    for (let i = 0; i < sl.data.length; i++) {
+      let v = Math.max(0, Math.min(255, Math.round((sl.data[i] - minW) * invW)));
+      if (invert) v = 255 - v;
+      const p = i * 4;
+      img.data[p] = v;
+      img.data[p + 1] = v;
+      img.data[p + 2] = v;
+      img.data[p + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = `MAGNETICA_${primarySeries.sequenceName.replace(/[^a-z0-9]/gi, '_')}_c${sliceIdx + 1}.png`;
+    a.click();
+  };
+
   const isPrimaryRef = Boolean(primarySeries && activePlanningRefIds.includes(primarySeries.id));
 
   return (
@@ -119,7 +148,7 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
               style={{
                 flex: 1,
                 minWidth: 50,
-                maxWidth: 135,
+                maxWidth: 120,
                 padding: '1px 4px',
                 fontSize: 10,
                 overflow: 'hidden',
@@ -154,9 +183,9 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
                 marginRight: 2,
                 flexShrink: 0,
                 whiteSpace: 'nowrap',
-                borderColor: isPrimaryRef ? '#34d399' : 'rgba(56, 189, 248, 0.45)',
-                color: isPrimaryRef ? '#061318' : '#38bdf8',
-                background: isPrimaryRef ? '#34d399' : 'rgba(56, 189, 248, 0.12)',
+                borderColor: isPrimaryRef ? '#10b981' : 'rgba(0, 168, 232, 0.5)',
+                color: isPrimaryRef ? '#061318' : '#00a8e8',
+                background: isPrimaryRef ? '#10b981' : 'rgba(0, 168, 232, 0.14)',
               }}
               title="Cargar esta serie adquirida en su visor MPR para planificar las siguientes secuencias sobre ella"
               onClick={(e) => {
@@ -246,6 +275,18 @@ export const AcquiredViewer: React.FC<AcquiredViewerProps> = ({
             data-testid="compare-series-btn"
           >
             <Columns2 size={11} />
+          </button>
+          <button
+            className="btn-icon"
+            style={{ padding: '2px 3px' }}
+            title="Exportar corte actual como imagen PNG"
+            disabled={!primarySeries}
+            onClick={(e) => {
+              e.stopPropagation();
+              exportCurrentSlicePng();
+            }}
+          >
+            <Download size={11} />
           </button>
           <button
             className="btn-icon"

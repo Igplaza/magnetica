@@ -528,8 +528,8 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               <input
                 type="number"
                 className="input input-mono"
-                min={-60}
-                max={60}
+                min={-85}
+                max={85}
                 step={1}
                 value={stack.angRL}
                 onChange={(e) => updateActiveStack((s) => ({ ...s, angRL: Number(e.target.value) || 0 }))}
@@ -545,8 +545,8 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               <input
                 type="number"
                 className="input input-mono"
-                min={-60}
-                max={60}
+                min={-85}
+                max={85}
                 step={1}
                 value={stack.angAP}
                 onChange={(e) => updateActiveStack((s) => ({ ...s, angAP: Number(e.target.value) || 0 }))}
@@ -562,8 +562,8 @@ export const ParameterPanel: React.FC<ParameterPanelProps> = ({
               <input
                 type="number"
                 className="input input-mono"
-                min={-60}
-                max={60}
+                min={-85}
+                max={85}
                 step={1}
                 value={stack.angFH}
                 onChange={(e) => updateActiveStack((s) => ({ ...s, angFH: Number(e.target.value) || 0 }))}

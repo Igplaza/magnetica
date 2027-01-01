@@ -10,7 +10,8 @@ export type CoilType =
   | 'dStream Shoulder 8ch'
   | 'dStream Flex-M / Elbow 8ch'
   | 'dStream Wrist / Hand 8ch'
-  | 'dStream Knee 16ch';
+  | 'dStream Knee 16ch'
+  | 'dStream Ankle / Foot 8ch';
 
 export type AnatomyRegion =
   | 'Cerebro'
@@ -26,6 +27,7 @@ export type AnatomyRegion =
   | 'Próstata'
   | 'Rodilla'
   | 'Tobillo'
+  | 'Pie'
   | 'Mama'
   | 'Angiorresonancia'
   | 'Cardiorresonancia';
@@ -75,7 +77,7 @@ export type SequenceStatus =
 
 export type ScanSpeed = 1 | 2 | 5 | 10 | 30 | 0; // 0 = Instant
 
-export type AppViewMode = 'CONSOLE' | 'KSPACE' | 'TEACHING' | 'PATIENT';
+export type AppViewMode = 'CONSOLE' | 'VOLUME_VIEW' | 'KSPACE' | 'TEACHING' | 'PATIENT';
 
 export interface Vec3 {
   x: number; // Right (+) / Left (-) in mm (RAS)

@@ -989,11 +989,181 @@ export function createProstateProtocol(field: FieldStrength = 3.0): ProtocolTemp
   };
 }
 
+export function createKneeProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-knee',
+    name: 'Rodilla Completa (Meniscos / LCA / Cartílago)',
+    region: 'Rodilla',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo MSK de Rodilla: Survey, PD FatSat Sagital (angulado al LCA), T1 SE Coronal, PD FatSat Coronal, PD FatSat Axial (rótula/cartílago) y STIR Sagital.',
+    sequences: [
+      {
+        name: 'Survey / Localizer Rodilla',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 9, sliceThickness: 6, gap: 3, fovRead: 180, fovPhase: 180, center: { x: 0, y: 0, z: 0 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Sagital Rodilla (LCA)',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 22, sliceThickness: 3.0, gap: 0.3, fovRead: 160, fovPhase: 160, angFH: -10, phaseDirection: 'AP', center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Coronal Rodilla',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.3, fovRead: 160, fovPhase: 160, phaseDirection: 'RL', center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Coronal Rodilla',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.3, fovRead: 160, fovPhase: 160, phaseDirection: 'RL', center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Rótula / Cartílago',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 22, sliceThickness: 3.5, gap: 0.4, fovRead: 160, fovPhase: 160, phaseDirection: 'RL', center: { x: 0, y: 4, z: 12 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Rodilla',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 20, sliceThickness: 3.5, gap: 0.4, fovRead: 160, fovPhase: 160, phaseDirection: 'AP', center: { x: 0, y: 0, z: 5 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createAnkleProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-ankle',
+    name: 'Tobillo Completo (Aquiles / Astrágalo / Ligamentos)',
+    region: 'Tobillo',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo MSK de Tobillo: Survey, T1 SE Sagital, STIR Sagital (Aquiles / Kager / fascia plantar), PD FatSat Coronal y PD FatSat Axial (maléolos y tendones).',
+    sequences: [
+      {
+        name: 'Survey / Localizer Tobillo',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 5, gap: 2, fovRead: 170, fovPhase: 170, center: { x: 0, y: 0, z: -5 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Sagital Tobillo',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.3, fovRead: 160, fovPhase: 160, phaseDirection: 'AP', center: { x: 0, y: 0, z: -8 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Tobillo (Aquiles/Fascia)',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 19, sliceThickness: 3.0, gap: 0.3, fovRead: 160, fovPhase: 160, phaseDirection: 'AP', center: { x: 0, y: 0, z: -8 } })],
+        },
+      },
+      {
+        name: 'PD_FS (SPAIR) Coronal Tobillo',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.3, fovRead: 150, fovPhase: 150, phaseDirection: 'RL', center: { x: 0, y: -4, z: -6 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Maléolos / Tendones',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 22, sliceThickness: 3.5, gap: 0.4, fovRead: 150, fovPhase: 150, phaseDirection: 'RL', center: { x: 0, y: -6, z: -2 } })],
+        },
+      },
+    ],
+  };
+}
+
+export function createFootProtocol(field: FieldStrength = 1.5): ProtocolTemplate {
+  return {
+    id: 'proto-foot',
+    name: 'Pie Completo (Retropié / Mediopié / Antepié)',
+    region: 'Pie',
+    fieldStrength: field,
+    available: true,
+    description:
+      'Protocolo MSK de Pie Completo: Survey, T1 SE Sagital, STIR Sagital (fascia plantar / edema óseo), PD FatSat Axial (eje largo metatarsianos) y PD FatSat Coronal (eje corto antepié).',
+    sequences: [
+      {
+        name: 'Survey / Localizer Pie',
+        type: 'SURVEY',
+        params: {
+          ...createDefaultSequenceParams('SURVEY', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 9, sliceThickness: 5, gap: 2, fovRead: 210, fovPhase: 150, center: { x: 0, y: 0, z: -8 } })],
+        },
+      },
+      {
+        name: 'T1W_SE Sagital Pie Completo',
+        type: 'T1_SE',
+        params: {
+          ...createDefaultSequenceParams('T1_SE', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: -8 } })],
+        },
+      },
+      {
+        name: 'STIR Sagital Pie (Fascia / Médula)',
+        type: 'STIR',
+        params: {
+          ...createDefaultSequenceParams('STIR', 'SAGITTAL', field),
+          stacks: [createStack('SAGITTAL', { numSlices: 20, sliceThickness: 3.0, gap: 0.3, fovRead: 210, fovPhase: 140, phaseDirection: 'AP', center: { x: 0, y: 0, z: -8 } })],
+        },
+      },
+      {
+        name: 'PD_FS Axial Eje Largo (Metatarsianos)',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'AXIAL', field),
+          stacks: [createStack('AXIAL', { numSlices: 18, sliceThickness: 3.0, gap: 0.3, fovRead: 140, fovPhase: 210, phaseDirection: 'RL', center: { x: 0, y: 8, z: -12 } })],
+        },
+      },
+      {
+        name: 'PD_FS Coronal Eje Corto (Antepié)',
+        type: 'PD_FS',
+        params: {
+          ...createDefaultSequenceParams('PD_FS', 'CORONAL', field),
+          stacks: [createStack('CORONAL', { numSlices: 22, sliceThickness: 3.5, gap: 0.4, fovRead: 130, fovPhase: 110, phaseDirection: 'RL', center: { x: 0, y: 26, z: -14 } })],
+        },
+      },
+    ],
+  };
+}
+
 export const PENDING_ANATOMY_PROTOCOLS: ProtocolTemplate[] = [
   {
-    id: 'proto-knee-pending',
-    name: 'Rodilla / Tobillo / Mama / CardioRM (Próximamente)',
-    region: 'Rodilla',
+    id: 'proto-more-pending',
+    name: 'Mama / CardioRM (Próximamente — o importar NIfTI/DICOM)',
+    region: 'Mama',
     fieldStrength: 1.5,
     available: false,
     description: 'Anatomías adicionales planificadas (también podés importar cualquier NIfTI/DICOM local en Paciente / Equipo).',

@@ -1,5 +1,12 @@
 import type { VolumeData } from '../types/mri';
-import { generateElbowVolume, generateHandVolume, generateWristVolume } from './mskVolumes';
+import {
+  generateAnkleVolume,
+  generateElbowVolume,
+  generateFootVolume,
+  generateHandVolume,
+  generateKneeVolume,
+  generateWristVolume,
+} from './mskVolumes';
 
 export type BundledAnatomyKey =
   | 'BRAIN'
@@ -10,7 +17,10 @@ export type BundledAnatomyKey =
   | 'WRIST'
   | 'HAND'
   | 'ABDOMEN'
-  | 'PROSTATE';
+  | 'PROSTATE'
+  | 'KNEE'
+  | 'ANKLE'
+  | 'FOOT';
 
 interface BundledVolumeMeta {
   id: string;
@@ -80,6 +90,24 @@ const BUNDLED_VOLUMES: Record<BundledAnatomyKey, BundledVolumeMeta> = {
     name: 'Pelvis Completa + Próstata Real 3D (Sacro, Caderas, Vejiga, Próstata)',
     sourceLabel:
       'Pelvis humana completa real TotalSegmentator s1749 con próstata zonal (CC BY 4.0, RAS)',
+  },
+  KNEE: {
+    id: 'magnetica-msk-knee-v1',
+    name: 'Rodilla Anatómica 3D (Meniscos, LCA/LCP, Rótula, Cartílago)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Rodilla (1.05 mm RAS)',
+    generator: generateKneeVolume,
+  },
+  ANKLE: {
+    id: 'magnetica-msk-ankle-v1',
+    name: 'Tobillo Anatómico 3D (Maléolos, Astrágalo, Calcáneo, Aquiles)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Tobillo (1.0 mm RAS)',
+    generator: generateAnkleVolume,
+  },
+  FOOT: {
+    id: 'magnetica-msk-foot-v1',
+    name: 'Pie Completo Anatómico 3D (Tarso, Metatarsianos, Falanges)',
+    sourceLabel: 'Modelo anatómico volumétrico 3D de Pie Completo (1.0 mm RAS)',
+    generator: generateFootVolume,
   },
 };
 

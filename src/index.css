@@ -1,18 +1,19 @@
 :root {
-  --bg-canvas: #0b0e13;
-  --bg-panel: #131820;
-  --bg-panel-alt: #181f29;
-  --bg-control: #1d2531;
-  --bg-control-hover: #242f3f;
-  --border-subtle: #242e3d;
-  --border-strong: #334155;
-  --accent-primary: #38bdf8;
-  --accent-strong: #0284c7;
-  --accent-soft: rgba(56, 189, 248, 0.14);
+  --bg-canvas: #0d1014;
+  --bg-panel: #161a20;
+  --bg-panel-alt: #1d222a;
+  --bg-control: #252b35;
+  --bg-control-hover: #2f3745;
+  --border-subtle: #2b323e;
+  --border-strong: #3d4757;
+  --accent-primary: #00a8e8;
+  --accent-strong: #0076ce;
+  --accent-soft: rgba(0, 168, 232, 0.16);
+  --philips-gold: #ffc600;
   --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --status-ok: #22c55e;
+  --text-secondary: #9aa5b4;
+  --text-muted: #6b7788;
+  --status-ok: #10b981;
   --status-warn: #f59e0b;
   --status-err: #ef4444;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -48,11 +49,11 @@ body,
   background: var(--bg-panel);
 }
 ::-webkit-scrollbar-thumb {
-  background: #2f3b4d;
+  background: #333c4b;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #4b576b;
 }
 
 .mono {
@@ -69,7 +70,7 @@ body,
   background: var(--bg-canvas);
 }
 
-/* Top Bar */
+/* Philips MR Workspace Style Top Bar */
 .topbar {
   height: 46px;
   flex-shrink: 0;
@@ -78,7 +79,8 @@ body,
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
-  background: linear-gradient(180deg, #161c26 0%, #11161e 100%);
+  background: linear-gradient(180deg, #212730 0%, #171b22 100%);
+  border-top: 2px solid var(--accent-strong);
   border-bottom: 1px solid var(--border-subtle);
   overflow: hidden;
 }
@@ -86,7 +88,7 @@ body,
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding-right: 10px;
   border-right: 1px solid var(--border-subtle);
   flex-shrink: 0;
@@ -95,12 +97,13 @@ body,
 .brand-logo {
   width: 26px;
   height: 26px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  border-radius: 5px;
+  background: linear-gradient(135deg, #005fa3, #00a8e8);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #08121e;
+  color: #ffffff;
   font-weight: 800;
   font-size: 13px;
   letter-spacing: -0.02em;
@@ -498,22 +501,28 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 8px;
-  border-radius: 5px;
+  padding: 6px 8px;
+  border-radius: 4px;
   border: 1px solid var(--border-subtle);
+  border-left: 3px solid #3c4656;
   background: var(--bg-panel-alt);
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
 
+.seq-item.completed {
+  border-left-color: var(--status-ok);
+}
+
 .seq-item:hover {
-  border-color: #3b4b63;
-  background: #1d2532;
+  border-color: #4a5568;
+  background: #232933;
 }
 
 .seq-item.selected {
-  border-color: var(--accent-primary);
-  background: rgba(14, 165, 233, 0.11);
+  border-color: rgba(0, 168, 232, 0.55);
+  border-left: 3px solid var(--accent-primary);
+  background: linear-gradient(90deg, rgba(0, 168, 232, 0.16) 0%, rgba(0, 118, 206, 0.06) 100%);
 }
 
 .seq-item-top {
@@ -525,7 +534,7 @@ body,
 
 .seq-item-name {
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 11.2px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -536,7 +545,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-secondary);
 }
 
@@ -549,24 +558,25 @@ body,
 .status-dot.PENDING { background: #64748b; }
 .status-dot.PREPARING,
 .status-dot.SCANNING,
-.status-dot.RECONSTRUCTING { background: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
-.status-dot.COMPLETED { background: #22c55e; }
+.status-dot.RECONSTRUCTING { background: #00a8e8; box-shadow: 0 0 6px #00a8e8; }
+.status-dot.COMPLETED { background: #10b981; }
 .status-dot.CANCELLED { background: #f59e0b; }
 
-/* Parameter Tabs & Form */
+/* Philips Parameter Editor Tabs & Form */
 .param-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 5px 6px;
-  background: #10151d;
+  padding: 4px 6px 0;
+  background: #13171d;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .param-tab {
-  padding: 4px 7px;
-  border-radius: 3px;
-  border: 1px solid transparent;
+  padding: 5px 7px;
+  border-radius: 3px 3px 0 0;
+  border: none;
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-size: 10.5px;
@@ -580,9 +590,9 @@ body,
 }
 
 .param-tab.active {
-  background: var(--accent-soft);
+  background: rgba(0, 168, 232, 0.12);
   color: var(--accent-primary);
-  border-color: rgba(56, 189, 248, 0.35);
+  border-bottom-color: var(--accent-primary);
 }
 
 .param-body {
@@ -618,27 +628,28 @@ body,
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  padding: 7px 8px;
-  background: #0f141c;
+  padding: 6px 8px;
+  background: #12161c;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .metric-box {
   padding: 4px 6px;
-  border-radius: 4px;
-  background: #161d28;
-  border: 1px solid #222c3b;
+  border-radius: 3px;
+  background: #1a2029;
+  border: 1px solid #2a3240;
 }
 
 .metric-box-label {
-  font-size: 9px;
+  font-size: 8.5px;
   text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
 }
 
 .metric-box-val {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-primary);
   display: flex;
@@ -647,13 +658,13 @@ body,
   gap: 4px;
 }
 
-.delta-pos { color: #22c55e; font-size: 9.5px; }
+.delta-pos { color: #10b981; font-size: 9.5px; }
 .delta-neg { color: #f59e0b; font-size: 9.5px; }
 
 .warnings-box {
   padding: 6px 8px;
   border-top: 1px solid var(--border-subtle);
-  background: #10151d;
+  background: #12161c;
   max-height: 112px;
   overflow-y: auto;
   display: flex;
@@ -666,13 +677,13 @@ body,
   padding: 4px 6px;
   border-radius: 3px;
   border-left: 3px solid;
-  background: #171e29;
+  background: #1b212a;
 }
 .warning-item.error { border-color: var(--status-err); color: #fca5a5; }
 .warning-item.warning { border-color: var(--status-warn); color: #fcd34d; }
 .warning-item.info { border-color: var(--accent-primary); color: #bae6fd; }
 
-/* Bottom Scan Control Bar */
+/* Philips SmartLine Bottom Scan Control Bar */
 .bottombar {
   height: 50px;
   flex-shrink: 0;
@@ -681,14 +692,14 @@ body,
   justify-content: space-between;
   gap: 14px;
   padding: 0 14px;
-  background: linear-gradient(180deg, #141a23 0%, #0f141b 100%);
-  border-top: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #1d222b 0%, #14181f 100%);
+  border-top: 1px solid var(--border-strong);
 }
 
 .scan-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .progress-section {
@@ -708,14 +719,15 @@ body,
 
 .progress-track {
   height: 7px;
-  border-radius: 4px;
-  background: #1e2736;
+  border-radius: 3px;
+  background: #232a35;
   overflow: hidden;
+  border: 1px solid #2e3746;
 }
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  background: linear-gradient(90deg, #0076ce, #00c4ff);
   transition: width 0.12s linear;
 }
 

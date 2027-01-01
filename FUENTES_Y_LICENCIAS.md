@@ -17,8 +17,8 @@
      - `public/volumes/real_pelvis_t2.bin.gz` (`357 × 265 × 246 mm`: pelvis humana completa con sacro, crestas ilíacas, caderas/cabezas femorales, glúteos, vejiga, recto, grasa subcutánea y próstata zonal PZ/TZ + vesículas seminales).
      - `public/volumes/real_lspine.bin.gz` (`262 × 240 × 275 mm`: T11–S1, discos intervertebrales, saco tecal con LCR, médula/cauda equina, músculos paravertebrales y grasa subcutánea posterior).
      - `public/volumes/real_shoulder.bin.gz` (`177 × 240 × 234 mm`: húmero, escápula/glena/acromion, clavícula, cartílago, manguito rotador, deltoides y grasa subcutánea).
-4. **Codo, Muñeca y Mano 3D (`magnetica-msk-elbow-v1`, `magnetica-msk-wrist-v1`, `magnetica-msk-hand-v1`)**:
-   - Modelos anatómicos volumétricos 3D segmentados en 16 tejidos (hueso cortical, médula grasa, cartílago articular, líquido sinovial, tendones/ligamentos, vasos, músculo y grasa subcutánea) generados localmente en `src/anatomy/mskVolumes.ts`.
+4. **Codo, Muñeca, Mano, Rodilla, Tobillo y Pie 3D (`magnetica-msk-*`)**:
+   - Modelos anatómicos volumétricos 3D segmentados en 16 tejidos (hueso cortical, médula grasa, cartílago articular, líquido sinovial, meniscos/ligamentos/tendones, vasos, músculo y grasa subcutánea) generados localmente en `src/anatomy/mskVolumes.ts`.
 5. **Fantoma Cerebral Volumétrico 3D (`magnetica-brain-3d-v1`) y Fantoma QA Asimétrico (`magnetica-qa-phantom-v1`)**:
    - Generados proceduralmente en memoria para pruebas de calibración geométrica y verificación de lateralidad R/L, A/P y S/I.
 6. **Importación de datos externos por el usuario (NIfTI / DICOM)**:

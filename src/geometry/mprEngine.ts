@@ -480,9 +480,11 @@ export interface ProjectedStackOverlay {
     p1: { x: number; y: number };
     p2: { x: number; y: number };
   }[];
-  /** Rotation handle point in canvas px */
+  /** Primary rotation handle point in canvas px */
   rotateHandlePx: { x: number; y: number };
-  /** FOV resize handles (left/right & top/bottom) */
+  /** Dual opposite rotation handles (clamped inside viewport margin so always reachable!) */
+  rotateHandlesPx: { x: number; y: number }[];
+  /** FOV / coverage resize handles (both sides of each visible axis) */
   fovHandlesPx: { x: number; y: number; axis: 'u' | 'v' | 'n' }[];
   /** Phase and Frequency direction indicator arrows */
   phaseArrow: { from: { x: number; y: number }; to: { x: number; y: number } };
@@ -513,7 +515,8 @@ export function projectStackToViewport(
 
   let boxCorners: { x: number; y: number }[];
   const sliceLines: ProjectedStackOverlay['sliceLines'] = [];
-  let rotateHandle3D: Vec3;
+  let rotateHandle3D_A: Vec3;
+  let rotateHandle3D_B: Vec3;
   const fovHandlesPx: ProjectedStackOverlay['fovHandlesPx'] = [];
 
   if (isInPlaneView) {
@@ -523,10 +526,13 @@ export function projectStackToViewport(
     const c3 = vecAdd(stack.center, vecAdd(vecScale(u, halfU), vecScale(v, halfV)));
     const c4 = vecAdd(stack.center, vecAdd(vecScale(u, -halfU), vecScale(v, halfV)));
     boxCorners = [proj(c1), proj(c2), proj(c3), proj(c4)];
-    rotateHandle3D = vecAdd(stack.center, vecScale(v, -halfV - 14));
+    rotateHandle3D_A = vecAdd(stack.center, vecScale(v, -halfV - 14));
+    rotateHandle3D_B = vecAdd(stack.center, vecScale(v, halfV + 14));
     fovHandlesPx.push(
       { ...proj(vecAdd(stack.center, vecScale(u, halfU))), axis: 'u' },
-      { ...proj(vecAdd(stack.center, vecScale(v, halfV))), axis: 'v' }
+      { ...proj(vecAdd(stack.center, vecScale(u, -halfU))), axis: 'u' },
+      { ...proj(vecAdd(stack.center, vecScale(v, halfV))), axis: 'v' },
+      { ...proj(vecAdd(stack.center, vecScale(v, -halfV))), axis: 'v' }
     );
   } else {
     // Cross-section view: find the in-plane vector most parallel to this viewport (either u or v)
@@ -541,10 +547,13 @@ export function projectStackToViewport(
     const c3 = vecAdd(stack.center, vecAdd(vecScale(spanVec, halfSpan), vecScale(n, halfCov)));
     const c4 = vecAdd(stack.center, vecAdd(vecScale(spanVec, -halfSpan), vecScale(n, halfCov)));
     boxCorners = [proj(c1), proj(c2), proj(c3), proj(c4)];
-    rotateHandle3D = vecAdd(stack.center, vecScale(spanVec, halfSpan + 16));
+    rotateHandle3D_A = vecAdd(stack.center, vecScale(spanVec, halfSpan + 16));
+    rotateHandle3D_B = vecAdd(stack.center, vecScale(spanVec, -halfSpan - 16));
     fovHandlesPx.push(
       { ...proj(vecAdd(stack.center, vecScale(spanVec, halfSpan))), axis: spanAxis },
-      { ...proj(vecAdd(stack.center, vecScale(n, halfCov))), axis: 'n' }
+      { ...proj(vecAdd(stack.center, vecScale(spanVec, -halfSpan))), axis: spanAxis },
+      { ...proj(vecAdd(stack.center, vecScale(n, halfCov))), axis: 'n' },
+      { ...proj(vecAdd(stack.center, vecScale(n, -halfCov))), axis: 'n' }
     );
 
     const midIdx = Math.floor(stack.numSlices / 2);
@@ -562,6 +571,34 @@ export function projectStackToViewport(
       });
     }
   }
+
+  // Keep rotation handles always reachable inside the canvas frame even on large FOVs
+  const clampHandle = (pt: { x: number; y: number }) => {
+    const pad = 18;
+    if (
+      pt.x >= pad &&
+      pt.x <= canvasWidth - pad &&
+      pt.y >= pad &&
+      pt.y <= canvasHeight - pad
+    ) {
+      return pt;
+    }
+    const dx = pt.x - centerPx.x;
+    const dy = pt.y - centerPx.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    let maxT = len;
+    if (ux > 1e-4) maxT = Math.min(maxT, (canvasWidth - pad - centerPx.x) / ux);
+    if (ux < -1e-4) maxT = Math.min(maxT, (pad - centerPx.x) / ux);
+    if (uy > 1e-4) maxT = Math.min(maxT, (canvasHeight - pad - centerPx.y) / uy);
+    if (uy < -1e-4) maxT = Math.min(maxT, (pad - centerPx.y) / uy);
+    const t = Math.max(24, maxT);
+    return { x: centerPx.x + ux * t, y: centerPx.y + uy * t };
+  };
+
+  const rotA = clampHandle(proj(rotateHandle3D_A));
+  const rotB = clampHandle(proj(rotateHandle3D_B));
 
   // Phase and Frequency direction arrows
   const freqDir = u;
@@ -581,7 +618,8 @@ export function projectStackToViewport(
     centerPx,
     boxCorners,
     sliceLines,
-    rotateHandlePx: proj(rotateHandle3D),
+    rotateHandlePx: rotA,
+    rotateHandlesPx: [rotA, rotB],
     fovHandlesPx,
     phaseArrow,
     freqArrow,

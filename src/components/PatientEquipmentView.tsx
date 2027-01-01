@@ -27,6 +27,9 @@ interface PatientEquipmentViewProps {
       | 'HAND'
       | 'ABDOMEN'
       | 'PROSTATE'
+      | 'KNEE'
+      | 'ANKLE'
+      | 'FOOT'
       | 'BRAIN_PHANTOM'
       | 'QA'
   ) => void;
@@ -43,6 +46,7 @@ const COILS: CoilType[] = [
   'dStream Flex-M / Elbow 8ch',
   'dStream Wrist / Hand 8ch',
   'dStream Knee 16ch',
+  'dStream Ankle / Foot 8ch',
 ];
 
 export const PatientEquipmentView: React.FC<PatientEquipmentViewProps> = ({
@@ -315,6 +319,24 @@ export const PatientEquipmentView: React.FC<PatientEquipmentViewProps> = ({
                 onClick={() => onSwitchVolume('PROSTATE')}
               >
                 Pelvis + Próstata Real
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-knee-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('KNEE')}
+              >
+                Rodilla Anatómica 3D
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-ankle-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('ANKLE')}
+              >
+                Tobillo Anatómico 3D
+              </button>
+              <button
+                className={`btn ${activeVolume.id === 'magnetica-msk-foot-v1' ? 'btn-primary' : ''}`}
+                onClick={() => onSwitchVolume('FOOT')}
+              >
+                Pie Completo 3D
               </button>
               <button
                 className={`btn ${activeVolume.id === 'magnetica-qa-phantom-v1' ? 'btn-primary' : ''}`}
